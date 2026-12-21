@@ -35,7 +35,12 @@
     <string name="dialpad_long_press_speed_dial">Snabbval</string>
     <string name="dialpad_clear">Rensa nummer</string>
     <string name="dialpad_history_suggestion">Tidigare samtal</string>
-    <string name="recents_search_hint">Sök samtal</string>
+    <string name="recents_search_hint">Sök bland samtal och kontakter</string>
+    <string name="search_no_results">Inga sökresultat</string>
+    <string name="add_to_contacts">Lägg till i kontakter</string>
+    <string name="action_unavailable">Det gick inte att öppna appen</string>
+    <string name="open_chat_in">Öppna chatt i</string>
+    <string name="open_picture">Öppna bild %1$d</string>
     <string name="recents_filter_all">Alla</string>
     <string name="recents_filter_missed">Missade</string>
     <string name="recents_filter_outgoing">Utgående</string>

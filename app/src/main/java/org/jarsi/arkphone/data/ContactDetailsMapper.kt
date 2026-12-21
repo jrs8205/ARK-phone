@@ -71,6 +71,9 @@ internal fun assembleContactDetails(
                         mimeType = row.mimeType,
                         label = actionLabel,
                         packageName = row.accountType,
+                        whatsAppNumber = if (row.mimeType.startsWith("${APP_MIME_PREFIX}com.whatsapp.") &&
+                            row.mimeType.endsWith(".voip.call")
+                        ) value.substringBefore('@') else null,
                     )
                 }
             }

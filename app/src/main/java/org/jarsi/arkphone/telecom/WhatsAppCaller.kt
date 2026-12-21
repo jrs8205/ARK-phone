@@ -4,11 +4,13 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.net.toUri
 import android.provider.ContactsContract
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
+import androidx.core.net.toUri
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -16,12 +18,11 @@ import kotlinx.coroutines.withContext
 import org.jarsi.arkphone.di.ApplicationScope
 import org.jarsi.arkphone.di.IoDispatcher
 import org.jarsi.arkphone.util.internationalDigits
+import org.jarsi.arkphone.util.isContactNumber
 import org.jarsi.arkphone.util.nationalSignificantDigits
-import javax.inject.Inject
-import javax.inject.Singleton
 
-private const val WHATSAPP_PACKAGE = "com.whatsapp"
-private const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
+internal const val WHATSAPP_PACKAGE = "com.whatsapp"
+internal const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
 
 /** The voip.call contact-row MIME of a WhatsApp variant; the package name is
  *  part of the type ("vnd.com.whatsapp.voip.call", "vnd.com.whatsapp.w4b.voip.call"). */
@@ -48,7 +49,12 @@ internal fun whatsAppRowMatches(
     rowName: String?,
 ): Boolean {
     if (!number.isNullOrBlank() && !rowNumber.isNullOrBlank()) {
-        return PhoneNumberUtils.compare(number, rowNumber)
+        // DATA1 contains international JID digits without a leading plus.
+        val digits = rowNumber.filter(Char::isDigit)
+        val international = internationalDigits(number)
+        if (international != null && !digits.startsWith('0')) return international == digits
+        val normalized = if (rowNumber.all(Char::isDigit) && !rowNumber.startsWith('0')) "+$rowNumber" else rowNumber
+        return PhoneNumberUtils.compare(number, normalized)
     }
     return name != null && name == rowName
 }
@@ -56,12 +62,25 @@ internal fun whatsAppRowMatches(
 /** Chat fallback link — wa.me only accepts an international number without
  *  the trunk zero, so national forms are converted only when the device
  *  region confirms Finland; anything else ambiguous gets no link. */
-internal fun waMeUri(number: String, regionCountryIso: String?): Uri? {
-    val international = internationalDigits(number)
-    if (international != null) return "https://wa.me/$international".toUri()
-    if (!"FI".equals(regionCountryIso, ignoreCase = true)) return null
-    val significant = nationalSignificantDigits(number) ?: return null
-    return "https://wa.me/358$significant".toUri()
+internal fun chatDigits(number: String, regionCountryIso: String?): String? {
+    if (!isContactNumber(number)) return null
+    val international = internationalDigits(number) ?: run {
+        if (!"FI".equals(regionCountryIso, ignoreCase = true)) return null
+        val significant = nationalSignificantDigits(number) ?: return null
+        "358$significant"
+    }
+    return international.takeIf { it.length in 7..15 && it.first() != '0' }
+}
+
+internal fun waMeUri(number: String, regionCountryIso: String?): Uri? =
+    chatDigits(number, regionCountryIso)?.let { whatsAppChatUri(it) }
+
+internal fun whatsAppChatUri(digits: String): Uri = "https://wa.me/$digits".toUri()
+
+internal fun Context.deviceRegion(): String? {
+    val telephony = getSystemService(TelephonyManager::class.java) ?: return null
+    return telephony.simCountryIso?.takeIf { it.isNotBlank() }
+        ?: telephony.networkCountryIso?.takeIf { it.isNotBlank() }
 }
 
 /** Which installed WhatsApp variant a callback should go through: the one
@@ -110,7 +129,7 @@ class WhatsAppCaller @Inject constructor(
                 )
                 .setPackage(packageName)
             !number.isNullOrBlank() ->
-                waMeUri(number, deviceRegion())?.let { Intent(Intent.ACTION_VIEW, it).setPackage(packageName) }
+                waMeUri(number, context.deviceRegion())?.let { Intent(Intent.ACTION_VIEW, it).setPackage(packageName) }
                     ?: context.packageManager.getLaunchIntentForPackage(packageName)
             else -> context.packageManager.getLaunchIntentForPackage(packageName)
         }
@@ -118,12 +137,6 @@ class WhatsAppCaller @Inject constructor(
 
     private fun isInstalled(packageName: String): Boolean =
         runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
-
-    private fun deviceRegion(): String? {
-        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return null
-        return telephony.simCountryIso?.takeIf { it.isNotBlank() }
-            ?: telephony.networkCountryIso?.takeIf { it.isNotBlank() }
-    }
 
     private fun voipCallRowId(number: String?, name: String?, mime: String): Long? {
         if (number.isNullOrBlank() && name.isNullOrBlank()) return null

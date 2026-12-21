@@ -5,10 +5,15 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -16,6 +21,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jarsi.arkphone.data.BlockedNumbersRepository
 import org.jarsi.arkphone.data.ContactsRepository
@@ -29,10 +35,7 @@ import org.jarsi.arkphone.messaging.MmsSender
 import org.jarsi.arkphone.messaging.SmsRole
 import org.jarsi.arkphone.messaging.SmsSender
 import org.jarsi.arkphone.ui.messages.conversationTitle
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import javax.inject.Inject
+import org.jarsi.arkphone.util.isContactNumber
 
 /** One rendered row of the thread: a message bubble, or the day header
  *  above the first message of that day. */
@@ -69,6 +72,8 @@ data class ConversationUiState(
     val title: String = "",
     val photoUri: String? = null,
     val contactId: Long? = null,
+    val lookupKey: String? = null,
+    val contactPending: Boolean = false,
     /** The single other party; null for group threads. */
     val address: String? = null,
     val isGroup: Boolean = false,
@@ -99,12 +104,14 @@ class ConversationViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val threadId = MutableStateFlow<Long?>(null)
-    private val contact = MutableStateFlow<ContactMatch?>(null)
+    private data class Lookup(val address: String, val match: ContactMatch?)
+    private val contact = MutableStateFlow<Lookup?>(null)
+    private val refresh = MutableStateFlow(0L)
     private val blocked = MutableStateFlow(false)
     private val canBlock = MutableStateFlow(false)
     private val attachedImage = MutableStateFlow<Uri?>(null)
     private val canSend = MutableStateFlow(smsRole.isHeld())
-    private val recipients = MutableStateFlow<List<String>>(emptyList())
+    private val recipients = MutableStateFlow<List<String>?>(null)
     private val selectedKeys = MutableStateFlow<Set<MessageKey>>(emptySet())
 
     private data class SendPanel(
@@ -129,16 +136,30 @@ class ConversationViewModel @Inject constructor(
         .flatMapLatest(messagesRepository::messages)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
+    // Wait for the thread lookup. A group can have only one sender so far,
+    // and a sent MMS may have no sender address at all.
+    private val addresses = combine(messages, recipients.filterNotNull()) { rows, participants ->
+        participants.ifEmpty { rows.map { it.address }.filter { it.isNotBlank() }.distinct() }
+    }.distinctUntilChanged()
+
     init {
         viewModelScope.launch {
-            messages
-                .map { list -> list.map { it.address }.filter { it.isNotBlank() }.distinct().singleOrNull() }
-                .distinctUntilChanged()
-                .collect { single ->
-                    contact.value = single?.let { contactsRepository.lookupContact(it) }
-                    blocked.value = single != null && blockedNumbersRepository.isBlocked(single)
+            val single = addresses.map { it.singleOrNull() }.distinctUntilChanged()
+            combine(single, refresh) { address, _ -> address }.collectLatest { address ->
+                contact.value = null
+                if (address != null) {
+                    val match = if (isContactNumber(address)) contactsRepository.lookupContact(address) else null
+                    contact.value = Lookup(address, match)
                 }
+                blocked.value = address != null && blockedNumbersRepository.isBlocked(address)
+            }
         }
+    }
+
+    fun refreshContact() {
+        contactsRepository.refresh()
+        contact.value = null
+        refresh.update { it + 1 }
     }
 
     val uiState: StateFlow<ConversationUiState> = combine(
@@ -146,25 +167,20 @@ class ConversationViewModel @Inject constructor(
         contactsRepository.contacts(),
         contact,
         sendPanel,
-        recipients,
-    ) { messages, contacts, match, panel, threadRecipients ->
-        // The threads table is the authority on who the conversation is
-        // with; message rows only stand in while it has not loaded — sent
-        // MMS rows carry no address at all.
-        val addresses = threadRecipients.ifEmpty {
-            messages.map { it.address }.filter { it.isNotBlank() }.distinct()
-        }
-        // The match comes from the messages' single distinct sender; in a
-        // group where only one member has written it must not stand in for
-        // the whole conversation.
-        val soloMatch = match.takeIf { addresses.size <= 1 }
+        addresses,
+    ) { messages, contacts, lookup, panel, addresses ->
+        val address = addresses.singleOrNull()
+        val resolved = lookup?.takeIf { it.address == address }
+        val soloMatch = resolved?.match
         ConversationUiState(
             loading = false,
             messages = messages,
             title = soloMatch?.displayName ?: conversationTitle(addresses, contacts),
             photoUri = soloMatch?.photoUri,
             contactId = soloMatch?.contactId,
-            address = addresses.singleOrNull(),
+            lookupKey = soloMatch?.lookupKey,
+            contactPending = address != null && resolved == null,
+            address = address,
             isGroup = addresses.size > 1,
             blocked = panel.blocked,
             canBlock = panel.canBlock,
@@ -226,7 +242,7 @@ class ConversationViewModel @Inject constructor(
         val trimmed = body.trim()
         val attachment = attachedImage.value
         if (trimmed.isEmpty() && attachment == null) return
-        val groupRecipients = recipients.value.takeIf { it.size > 1 }
+        val groupRecipients = recipients.value?.takeIf { it.size > 1 }
         val address = state.address
         if (groupRecipients == null && address == null) return
         viewModelScope.launch {

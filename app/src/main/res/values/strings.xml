@@ -36,7 +36,12 @@
     <string name="dialpad_long_press_speed_dial">Speed dial</string>
     <string name="dialpad_clear">Clear number</string>
     <string name="dialpad_history_suggestion">Earlier call</string>
-    <string name="recents_search_hint">Search calls</string>
+    <string name="recents_search_hint">Search calls and contacts</string>
+    <string name="search_no_results">No results</string>
+    <string name="add_to_contacts">Add to contacts</string>
+    <string name="action_unavailable">Could not open the app</string>
+    <string name="open_chat_in">Open chat in</string>
+    <string name="open_picture">Open picture %1$d</string>
     <string name="recents_filter_all">All</string>
     <string name="recents_filter_missed">Missed</string>
     <string name="recents_filter_outgoing">Outgoing</string>

@@ -61,4 +61,12 @@ class CallTypeMappingTest {
         )
         assertEquals(CallSource.OTHER, callSourceFrom("org.telegram.messenger/x.CallService"))
     }
+
+    @Test
+    fun onlyPresentedNumbersReachTheHistory() {
+        assertEquals("12345", presentedNumber("12345", CallLog.Calls.PRESENTATION_ALLOWED))
+        for (presentation in listOf(CallLog.Calls.PRESENTATION_RESTRICTED, CallLog.Calls.PRESENTATION_UNKNOWN, 0)) {
+            assertEquals("", presentedNumber("12345", presentation))
+        }
+    }
 }

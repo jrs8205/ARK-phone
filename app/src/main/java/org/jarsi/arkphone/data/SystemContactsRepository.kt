@@ -27,7 +27,10 @@ import org.jarsi.arkphone.util.PermissionChecker
 import javax.inject.Inject
 
 internal fun dedupeByContactId(rows: List<Contact>): List<Contact> =
-    rows.distinctBy { it.id }.sortedBy { it.displayName.lowercase() }
+    rows.groupBy { it.id }.values.map { group ->
+        val numbers = group.mapNotNull { it.phoneNumber?.takeIf(String::isNotBlank) }.distinct()
+        group.first().copy(phoneNumber = numbers.firstOrNull(), otherNumbers = numbers.drop(1))
+    }.sortedBy { it.displayName.lowercase() }
 
 class SystemContactsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -194,6 +197,7 @@ class SystemContactsRepository @Inject constructor(
             ContactsContract.PhoneLookup.PHOTO_URI,
             ContactsContract.PhoneLookup._ID,
             ContactsContract.PhoneLookup.STARRED,
+            ContactsContract.PhoneLookup.LOOKUP_KEY,
         )
         runCatching {
             context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
@@ -203,6 +207,7 @@ class SystemContactsRepository @Inject constructor(
                         photoUri = cursor.getString(1),
                         contactId = cursor.getLong(2),
                         starred = cursor.getInt(3) == 1,
+                        lookupKey = cursor.getString(4),
                     )
                 } else {
                     null

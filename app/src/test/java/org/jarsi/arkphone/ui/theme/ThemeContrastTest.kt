@@ -1,18 +1,29 @@
 package org.jarsi.arkphone.ui.theme
 
+import android.content.Context
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import androidx.test.core.app.ApplicationProvider
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * WCAG 2.1 contrast requirements for the static dark scheme (API 26-30).
  * AAA: normal text >= 7:1, large text >= 4.5:1; non-text UI >= 3:1.
- * Dynamic schemes cannot be checked at build time; the same role pairs keep a
- * Material tone distance >= 60 there, which yields comparable ratios.
+ * The host dynamic schemes cover Android defaults, not every OEM wallpaper.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ThemeContrastTest {
 
     private fun Color.relativeLuminance(): Double {
@@ -65,7 +76,7 @@ class ThemeContrastTest {
 
     @Test
     fun fixedCallActionColorsCarryWhiteIconsClearly() {
-        assertContrastAtLeast(4.5, Color.White, CallAnswerGreen, "white/CallAnswerGreen")
+        assertContrastAtLeast(4.5, Color.White, CallGreen, "white/CallGreen")
         assertContrastAtLeast(4.5, Color.White, CallDeclineRed, "white/CallDeclineRed")
     }
 
@@ -81,5 +92,40 @@ class ThemeContrastTest {
             scheme.secondaryContainer,
             "onSecondaryContainer/secondaryContainer",
         )
+    }
+
+    @Test
+    fun handsetTintsMeetContrastOnSurfaceAndCardWithoutChangingButtonGreen() {
+        assertEquals(Color(0xFF188038), CallGreen)
+        assertEquals(Color(0xFF19843A), CallIconGreen)
+        for (scheme in listOf(ArkDarkColorScheme, lightColorScheme(), darkColorScheme())) {
+            for (background in listOf(scheme.surface, scheme.surfaceContainerHigh)) {
+                val actual = callIconTint(background)
+                assertContrastAtLeast(3.0, actual, background, "handset")
+                if (contrast(CallGreen, background) >= 3) assertEquals(CallGreen, actual)
+            }
+        }
+        val card = ArkDarkColorScheme.surfaceContainerHigh
+        assertTrue(contrast(Color(0xFF198339), card) < 3)
+        assertEquals(CallIconGreen, callIconTint(card))
+        for (gray in 0..255) {
+            val background = Color(gray, gray, gray)
+            val actual = callIconTint(background)
+            if (contrast(CallGreen, background) >= 3) assertEquals(CallGreen, actual)
+            if (gray <= 75 || gray >= 210) assertContrastAtLeast(3.0, actual, background, "gray $gray")
+        }
+    }
+
+    @Test
+    @Config(sdk = [31, 35])
+    fun dynamicSystemLightAndDarkHandsetsMeetContrastOnTopBarsAndCards() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        for (scheme in listOf(dynamicLightColorScheme(context), dynamicDarkColorScheme(context))) {
+            for (background in listOf(scheme.surface, scheme.surfaceContainerHigh)) {
+                val actual = callIconTint(background)
+                assertContrastAtLeast(3.0, actual, background, "dynamic handset on $background")
+                if (contrast(CallGreen, background) >= 3) assertEquals(CallGreen, actual)
+            }
+        }
     }
 }

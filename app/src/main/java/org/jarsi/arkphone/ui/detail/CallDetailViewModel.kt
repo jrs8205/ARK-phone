@@ -4,7 +4,10 @@ import android.telephony.PhoneNumberUtils
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -22,9 +25,11 @@ import org.jarsi.arkphone.data.WhatsAppCallLogRepository
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
+import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.data.model.SimAccount
-import javax.inject.Inject
+import org.jarsi.arkphone.telecom.detailAppActions
+import org.jarsi.arkphone.util.isContactNumber
 
 data class CallStats(
     val total: Int,
@@ -47,6 +52,9 @@ fun computeCallStats(entries: List<CallLogEntry>): CallStats = CallStats(
 data class CallDetailUiState(
     val number: String = "",
     val displayName: String? = null,
+    val contact: ContactMatch? = null,
+    val contactPending: Boolean = false,
+    val appActions: List<ContactAppAction> = emptyList(),
     val photoUri: String? = null,
     val blocked: Boolean = false,
     val canBlock: Boolean = false,
@@ -85,7 +93,15 @@ class CallDetailViewModel @Inject constructor(
     private data class NameKey(val name: String) : DetailKey
 
     private val key = MutableStateFlow<DetailKey?>(null)
-    private val contact = MutableStateFlow<ContactMatch?>(null)
+    private data class ContactState(
+        val match: ContactMatch? = null,
+        val actions: List<ContactAppAction> = emptyList(),
+        val pending: Boolean = false,
+    )
+
+    private val contact = MutableStateFlow(ContactState())
+    private var contactJob: Job? = null
+    private var blockJob: Job? = null
     private val blocked = MutableStateFlow(false)
     private val canBlock = MutableStateFlow(false)
 
@@ -108,9 +124,14 @@ class CallDetailViewModel @Inject constructor(
 
     val uiState: StateFlow<CallDetailUiState> = combine(
         key.filterNotNull(), entries, contact, blockingState,
-    ) { target, matching, match, (isBlocked, blockingAvailable, sims) ->
+    ) { target, matching, result, (isBlocked, blockingAvailable, sims) ->
+        val match = result.match
+        val number = (target as? NumberKey)?.number.orEmpty()
         CallDetailUiState(
-            number = (target as? NumberKey)?.number.orEmpty(),
+            number = number,
+            contact = match,
+            contactPending = result.pending,
+            appActions = detailAppActions(result.actions, number, matching.any { it.source == CallSource.WHATSAPP }),
             displayName = when (target) {
                 is NameKey -> target.name
                 is NumberKey -> match?.displayName?.takeIf { it.isNotBlank() }
@@ -130,18 +151,42 @@ class CallDetailViewModel @Inject constructor(
     )
 
     fun setNumber(target: String) {
-        if (key.value == NumberKey(target)) return
+        if (key.value == NumberKey(target)) {
+            refreshContact()
+            return
+        }
         key.value = NumberKey(target)
-        viewModelScope.launch {
-            contact.value = contactsRepository.lookupContact(target)
+        refreshContact()
+        blockJob?.cancel()
+        blockJob = viewModelScope.launch {
             canBlock.value = blockedNumbersRepository.canBlock()
             blocked.value = blockedNumbersRepository.isBlocked(target)
+        }
+    }
+
+    fun refreshContact() {
+        contactJob?.cancel()
+        val number = (key.value as? NumberKey)?.number
+        if (number == null || !isContactNumber(number)) {
+            contact.value = ContactState()
+            return
+        }
+        contact.value = ContactState(pending = true)
+        contactJob = viewModelScope.launch {
+            val match = contactsRepository.lookupContact(number)
+            val details = match?.contactId?.let { contactsRepository.contactDetails(it) }
+            ensureActive()
+            contact.value = ContactState(match, details?.appActions.orEmpty())
         }
     }
 
     fun setNameKey(name: String) {
         if (key.value == NameKey(name)) return
         key.value = NameKey(name)
+        refreshContact()
+        blockJob?.cancel()
+        blocked.value = false
+        canBlock.value = false
     }
 
     fun onToggleBlocked() {

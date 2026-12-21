@@ -1,10 +1,13 @@
 package org.jarsi.arkphone.ui.conversation
 
 import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.jarsi.arkphone.data.ContactsRepository
+import org.jarsi.arkphone.data.MessagesRepository
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
@@ -55,9 +58,12 @@ class ConversationViewModelTest {
         subscriptionId = 1,
     )
 
-    private fun viewModel() = ConversationViewModel(
-        repository,
-        contacts,
+    private fun viewModel(
+        messages: MessagesRepository = repository,
+        people: ContactsRepository = contacts,
+    ) = ConversationViewModel(
+        messages,
+        people,
         blockedNumbers,
         smsSender,
         FakeMmsSender(),
@@ -265,9 +271,10 @@ class ConversationViewModelTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.address == null) {
+            while (state.address == null || state.contactPending) {
                 state = awaitItem()
             }
+            assertEquals(null, state.contactId)
             assertEquals("+358441234567", state.address)
             assertTrue(!state.isGroup)
         }
@@ -362,5 +369,97 @@ class ConversationViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(3L), repository.deletedThreads)
         assertTrue(closed)
+    }
+
+    @Test
+    fun sentMmsWithoutSenderLooksUpActualRecipient() = runTest {
+        repository.recipientsByThread[3L] = listOf("0401234567")
+        seedThread(3L, listOf(message(1, 1000, incoming = false, address = "").copy(isMms = true)))
+        contacts.matchesByNumber["0401234567"] = ContactMatch("Alice", null, 12)
+        val model = viewModel()
+        model.open(3)
+        model.uiState.test {
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertEquals("Alice", state.title)
+            assertEquals(12L, state.contactId)
+        }
+    }
+
+    @Test
+    fun sameRecipientIsLookedUpAgainAfterAddingRenamingAndLosingAccess() = runTest {
+        val number = "0401234567"
+        repository.recipientsByThread[3] = listOf(number)
+        seedThread(3L, listOf(message(1, 1000, address = "0409999999")))
+        contacts.matchesByNumber["0409999999"] = ContactMatch("Wrong", null, 99)
+        val model = viewModel()
+        model.open(3)
+        model.uiState.test {
+            advanceUntilIdle()
+            assertEquals(number, expectMostRecentItem().title)
+            for (name in listOf("Alice", "Alicia")) {
+                contacts.matchesByNumber[number] = ContactMatch(name, null, 12, lookupKey = "k")
+                model.refreshContact()
+                advanceUntilIdle()
+                val state = expectMostRecentItem()
+                assertEquals(name, state.title)
+                assertEquals(12L, state.contactId)
+                assertEquals("k", state.lookupKey)
+            }
+            contacts.matchesByNumber.clear()
+            model.refreshContact()
+            advanceUntilIdle()
+            assertEquals(null, expectMostRecentItem().contactId)
+        }
+    }
+
+    @Test
+    fun senderIsNeverExposedAsASoloRecipientWhileGroupLookupIsPending() = runTest {
+        val members = CompletableDeferred<List<String>>()
+        val delayed = object : MessagesRepository by repository {
+            override suspend fun recipients(threadId: Long) = members.await()
+        }
+        seedThread(3L, listOf(message(1, 1000)))
+        val model = viewModel(messages = delayed)
+        model.open(3)
+        model.uiState.test {
+            advanceUntilIdle()
+            assertEquals(null, expectMostRecentItem().address)
+            assertEquals(0, contacts.lookupCalls)
+            members.complete(listOf("+358441234567", "+358401234567"))
+            advanceUntilIdle()
+            val group = expectMostRecentItem()
+            assertTrue(group.isGroup)
+            assertEquals(null, group.address)
+            assertEquals(0, contacts.lookupCalls)
+        }
+    }
+
+    @Test
+    fun selectionSurvivesContactResolutionAndASecondLookupWins() = runTest {
+        val slow = CompletableDeferred<ContactMatch?>()
+        var attempts = 0
+        val delayed = object : ContactsRepository by contacts {
+            override suspend fun lookupContact(number: String): ContactMatch? =
+                if (++attempts == 1) slow.await() else ContactMatch("New", null, 2)
+        }
+        val sms = message(1, 1000)
+        seedThread(3L, listOf(sms))
+        val model = viewModel(people = delayed)
+        model.open(3)
+        model.uiState.test {
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().contactPending)
+            model.onToggleMessageSelection(sms)
+            advanceUntilIdle()
+            assertEquals(listOf(sms), expectMostRecentItem().selectedMessages)
+            model.refreshContact()
+            advanceUntilIdle()
+            slow.complete(ContactMatch("Old", null, 1))
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertEquals("New", state.title)
+            assertEquals(listOf(sms), state.selectedMessages)
+        }
     }
 }

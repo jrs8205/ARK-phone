@@ -35,7 +35,12 @@
     <string name="dialpad_long_press_speed_dial">Быстрый набор</string>
     <string name="dialpad_clear">Очистить номер</string>
     <string name="dialpad_history_suggestion">Предыдущий вызов</string>
-    <string name="recents_search_hint">Поиск вызовов</string>
+    <string name="recents_search_hint">Поиск по вызовам и контактам</string>
+    <string name="search_no_results">Ничего не найдено</string>
+    <string name="add_to_contacts">Добавить в контакты</string>
+    <string name="action_unavailable">Не удалось открыть приложение</string>
+    <string name="open_chat_in">Открыть чат в приложении</string>
+    <string name="open_picture">Открыть изображение %1$d</string>
     <string name="recents_filter_all">Все</string>
     <string name="recents_filter_missed">Пропущенные</string>
     <string name="recents_filter_outgoing">Исходящие</string>

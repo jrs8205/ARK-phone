@@ -1,11 +1,19 @@
 package org.jarsi.arkphone.ui.conversation
 
+import android.app.Application
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
+import android.provider.ContactsContract.Contacts
+import android.text.format.DateFormat
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -18,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performSemanticsAction
@@ -26,6 +35,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Date
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
 import org.jarsi.arkphone.data.model.MmsAttachment
@@ -35,6 +45,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
@@ -65,6 +76,7 @@ class ConversationScreenTest {
     private fun setContent(
         messages: List<Message>,
         address: String? = "+358441234567",
+        contactId: Long? = null,
         isGroup: Boolean = false,
         onSendText: (String) -> Unit = {},
         onRetryDownload: (Long) -> Unit = {},
@@ -86,6 +98,7 @@ class ConversationScreenTest {
                     messages = messages,
                     title = "Matti",
                     address = address,
+                    contactId = contactId,
                     isGroup = isGroup,
                     attachedImageUri = attachedImageUri,
                     selectedMessageKeys = selectedKeys,
@@ -253,6 +266,7 @@ class ConversationScreenTest {
         setContent(listOf(message(1, 1_000)))
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Copy number").assertIsDisplayed()
+        composeRule.onNodeWithText("Add to contacts").assertIsDisplayed()
     }
 
     @Test
@@ -260,6 +274,7 @@ class ConversationScreenTest {
         setContent(listOf(message(1, 1_000)), address = null, isGroup = true)
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Copy number").assertDoesNotExist()
+        composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
     }
 
     @Test
@@ -508,5 +523,90 @@ class ConversationScreenTest {
         )
         composeRule.onNodeWithText("Sent").assertIsDisplayed()
         composeRule.onNodeWithText("Delivered").assertIsDisplayed()
+    }
+
+    @Test
+    fun senderIdsWithDigitsAreNotContacts() {
+        setContent(listOf(message(1, 1000)), address = "Bank123")
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
+    }
+
+    @Test
+    fun mergedMessagesIncludeTheirOwnTimeAndStatus() {
+        val format = DateFormat.getTimeFormat(ApplicationProvider.getApplicationContext())
+        setContent(
+            listOf(
+                message(1, 1000, body = "First"),
+                message(2, 61000, incoming = false, body = "Second", status = MessageStatus.SENT),
+            ),
+        )
+        composeRule.onNodeWithText("First").assertTextContains(format.format(Date(1000)))
+        composeRule.onNodeWithText("Second").assertTextContains(format.format(Date(61000)))
+            .assertTextContains("Sent")
+    }
+
+    @Test
+    fun attachUsesAddPhotoAndKeepsItsAccessibleLabel() {
+        setContent(listOf(message(1, 1000)))
+        assertEquals(Icons.Filled.AddPhotoAlternate, ComposerAttachIcon)
+        composeRule.onNodeWithTag("composer_attach").assertContentDescriptionEquals("Attach picture")
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun imageOnlyMmsKeepsTimeAndAnAccessibleOpenActionOnTheBubble() {
+        setContent(
+            listOf(message(1, 1000, body = "").copy(
+                isMms = true,
+                attachments = listOf(MmsAttachment("content://mms/part/901", "image/jpeg")),
+            )),
+        )
+        val time = DateFormat.getTimeFormat(ApplicationProvider.getApplicationContext()).format(Date(1000))
+        composeRule.onNodeWithTag("bubble_in").assertTextContains(time)
+            .performCustomAccessibilityActionWithLabel("Open picture 1")
+        composeRule.onNodeWithTag("mms_image_viewer").assertExists()
+    }
+
+    @Test
+    fun savedRecipientOffersEditInsteadOfAdd() {
+        setContent(listOf(message(1, 1000)), contactId = 9)
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
+        composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(Intent.ACTION_EDIT, intent.action)
+        assertEquals(ContentUris.withAppendedId(Contacts.CONTENT_URI, 9), intent.data)
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun mergedMmsKeepsBothLinkAndImageActions() {
+        var opened = ""
+        setContent(
+            listOf(message(1, 1000, body = "See https://yle.fi").copy(
+                isMms = true,
+                attachments = listOf(MmsAttachment("content://mms/part/901", "image/jpeg")),
+            )),
+            onOpenLink = { opened = it },
+        )
+        val bubble = composeRule.onNodeWithTag("bubble_in")
+        bubble.performCustomAccessibilityActionWithLabel("https://yle.fi")
+        assertEquals("https://yle.fi", opened)
+        bubble.performCustomAccessibilityActionWithLabel("Open picture 1")
+        composeRule.onNodeWithTag("mms_image_viewer").assertExists()
+    }
+
+    @Test
+    fun shortIncomingAndOutgoingTimestampsFollowTheirBubbleEdges() {
+        val format = DateFormat.getTimeFormat(ApplicationProvider.getApplicationContext())
+        setContent(listOf(message(1, 1000, body = "A"), message(2, 61000, incoming = false, body = "B")))
+        val middle = composeRule.onRoot().fetchSemanticsNode().boundsInRoot.center.x
+        fun timeBounds(millis: Long) = composeRule.onNodeWithText(format.format(Date(millis)), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(timeBounds(1000).right < middle)
+        assertTrue(timeBounds(61000).left > middle)
     }
 }

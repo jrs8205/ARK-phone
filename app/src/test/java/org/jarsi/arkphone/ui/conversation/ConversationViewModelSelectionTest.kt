@@ -80,7 +80,7 @@ class ConversationViewModelSelectionTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.messages.size != 2) {
+            while (state.messages.size != 2 || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onToggleMessageSelection(sms)
@@ -105,7 +105,7 @@ class ConversationViewModelSelectionTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.messages.size != 2) {
+            while (state.messages.size != 2 || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onToggleMessageSelection(sms)
@@ -132,7 +132,7 @@ class ConversationViewModelSelectionTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.messages.size != 2) {
+            while (state.messages.size != 2 || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onToggleMessageSelection(late)
@@ -159,7 +159,7 @@ class ConversationViewModelSelectionTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.messages.isEmpty()) {
+            while (state.messages.isEmpty() || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onToggleMessageSelection(target)
@@ -181,7 +181,7 @@ class ConversationViewModelSelectionTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.messages.size != 2) {
+            while (state.messages.size != 2 || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onToggleMessageSelection(first)

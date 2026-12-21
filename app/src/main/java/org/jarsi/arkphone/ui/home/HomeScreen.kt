@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +32,8 @@ import org.jarsi.arkphone.data.model.Contact
 import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.SearchRow
 import org.jarsi.arkphone.ui.components.rememberHaptics
+import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
+import org.jarsi.arkphone.ui.contacts.ContactsUiState
 import org.jarsi.arkphone.ui.contacts.ContactsViewModel
 import org.jarsi.arkphone.ui.detail.CallDetailActivity
 import org.jarsi.arkphone.ui.recents.RecentsContent
@@ -39,6 +42,7 @@ import org.jarsi.arkphone.ui.recents.RecentsFilterChips
 import org.jarsi.arkphone.ui.recents.RecentsUiState
 import org.jarsi.arkphone.ui.recents.RecentsViewModel
 import org.jarsi.arkphone.ui.settings.SettingsActivity
+import org.jarsi.arkphone.util.PhoneSearch
 
 @Composable
 fun HomeScreen(
@@ -58,7 +62,8 @@ fun HomeScreen(
     }
     val context = LocalContext.current
     HomeContent(
-        favorites = contactsUiState.favorites,
+        contacts = contactsUiState,
+        onOpenContact = { context.startActivity(ContactCardActivity.intent(context, it)) },
         recentsUiState = recentsUiState,
         onCall = onCall,
         onRequestPermissions = onRequestPermissions,
@@ -73,10 +78,11 @@ fun HomeScreen(
 
 @Composable
 fun HomeContent(
-    favorites: List<Contact>,
+    contacts: ContactsUiState,
     recentsUiState: RecentsUiState,
     onCall: (String) -> Unit,
     onRequestPermissions: () -> Unit,
+    onOpenContact: (Long) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenDetails: (String) -> Unit = {},
     onOpenNameDetails: (String) -> Unit = {},
@@ -84,6 +90,23 @@ fun HomeContent(
     onQueryChange: (String) -> Unit = {},
     onFilterChange: (RecentsFilter) -> Unit = {},
 ) {
+    val favorites = if (contacts.hasPermission) contacts.favorites else emptyList()
+    val searching = recentsUiState.query.isNotBlank()
+    // Frequent contacts are already present here. Keep the sort out of the keystroke path.
+    val people = remember(favorites, contacts.others, contacts.hasPermission, searching) {
+        if (searching && contacts.hasPermission) {
+            (favorites + contacts.others).sortedBy { it.displayName.lowercase() }
+        } else {
+            emptyList()
+        }
+    }
+    val matches = remember(people, recentsUiState.query) {
+        if (searching) {
+            people.mapNotNull(PhoneSearch(recentsUiState.query)::match)
+        } else {
+            emptyList()
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         SearchRow(
             query = recentsUiState.query,
@@ -99,7 +122,7 @@ fun HomeContent(
                 showWhatsApp = recentsUiState.showWhatsAppFilter,
             )
         }
-        if (favorites.isNotEmpty()) {
+        if (!searching && favorites.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.contacts_favorites),
                 style = MaterialTheme.typography.titleSmall,
@@ -121,6 +144,9 @@ fun HomeContent(
         Box(Modifier.weight(1f)) {
             RecentsContent(
                 uiState = recentsUiState,
+                contactResults = matches,
+                contactsLoading = contacts.hasPermission && contacts.loading,
+                onOpenContact = onOpenContact,
                 onCall = onCall,
                 onRequestPermissions = onRequestPermissions,
                 onOpenDetails = onOpenDetails,

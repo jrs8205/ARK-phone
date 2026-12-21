@@ -1,6 +1,5 @@
 package org.jarsi.arkphone.ui.messages
 
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +103,7 @@ fun MessagesContent(
     onClearSelection: () -> Unit = {},
     onDeleteSelected: () -> Unit = {},
 ) {
+    val times = rememberMessageTimes()
     val haptics = rememberHaptics()
     var confirmBulkDelete by remember { mutableStateOf(false) }
     BackHandler(enabled = uiState.selectionActive) { onClearSelection() }
@@ -212,6 +212,7 @@ fun MessagesContent(
                             val threadId = item.conversation.threadId
                             ConversationRow(
                                 item = item,
+                                timestamp = times.listLabel(item.conversation.timestampMillis),
                                 selectionActive = uiState.selectionActive,
                                 selected = threadId in uiState.selectedThreadIds,
                                 onClick = {
@@ -306,6 +307,7 @@ private fun SmsRoleBanner(onRequestSmsRole: () -> Unit) {
 @Composable
 private fun ConversationRow(
     item: ConversationItem,
+    timestamp: String,
     selectionActive: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -354,9 +356,7 @@ private fun ConversationRow(
             trailingContent = {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = DateUtils.getRelativeTimeSpanString(
-                            conversation.timestampMillis,
-                        ).toString(),
+                        text = timestamp,
                         style = MaterialTheme.typography.labelSmall,
                     )
                     if (conversation.unread) {

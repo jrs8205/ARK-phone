@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +20,7 @@ import org.jarsi.arkphone.data.model.SimAccount
 import org.jarsi.arkphone.telecom.WhatsAppAvailability
 import org.jarsi.arkphone.telecom.WhatsAppCallLauncher
 import org.jarsi.arkphone.util.PermissionChecker
-import javax.inject.Inject
+import org.jarsi.arkphone.util.PhoneSearch
 
 enum class RecentsFilter { ALL, MISSED, OUTGOING, BLOCKED, WHATSAPP }
 
@@ -54,18 +55,8 @@ internal fun groupConsecutiveCalls(entries: List<CallLogEntry>): List<GroupedCal
 private fun callerKey(entry: CallLogEntry): Pair<CallSource, String> =
     entry.source to entry.number.ifBlank { entry.displayName ?: "#${entry.id}" }
 
-internal fun matchesCallQuery(entry: CallLogEntry, query: String): Boolean {
-    if (query.isBlank()) return true
-    if (entry.displayName?.contains(query, ignoreCase = true) == true) return true
-    val queryDigits = query.filter { it.isDigit() }
-    if (queryDigits.isEmpty()) return false
-    val numberDigits = entry.number.filter { it.isDigit() }
-    // "0445..." must also find "+358 44 5..." — retry without the trunk
-    // zero, but never with the empty rest of a lone "0" (it matches all).
-    return numberDigits.contains(queryDigits) ||
-        (queryDigits.length > 1 && queryDigits.startsWith("0") &&
-            numberDigits.contains(queryDigits.drop(1)))
-}
+internal fun matchesCallQuery(entry: CallLogEntry, query: String): Boolean =
+    PhoneSearch(query).matches(entry.displayName, entry.number)
 
 private fun matchesFilter(entry: CallLogEntry, filter: RecentsFilter): Boolean = when (filter) {
     RecentsFilter.ALL -> true
@@ -109,11 +100,12 @@ class RecentsViewModel @Inject constructor(
             } else {
                 filter
             }
+            val search = PhoneSearch(query)
             RecentsUiState(
                 loading = false,
                 entries = groupConsecutiveCalls(
                     entries.filter {
-                        matchesFilter(it, effectiveFilter) && matchesCallQuery(it, query)
+                        matchesFilter(it, effectiveFilter) && search.matches(it.displayName, it.number)
                     },
                 ),
                 hasPermission = hasPermission,

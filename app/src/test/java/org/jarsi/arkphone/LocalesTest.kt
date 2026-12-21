@@ -103,4 +103,20 @@ class LocalesTest {
         assertEquals("Tuntematon soittaja soittaa", stringIn("fi", R.string.announce_unknown_caller))
         assertEquals("Jarsi soittaa", stringIn("fi", R.string.announce_caller, "Jarsi"))
     }
+
+    @Test
+    fun searchContactActionsAndImageCommandsAreTranslated() {
+        val labels = listOf(
+            R.string.recents_search_hint, R.string.search_no_results, R.string.add_to_contacts,
+            R.string.action_unavailable, R.string.open_chat_in, R.string.open_picture,
+        )
+        for (id in labels) {
+            val english = stringIn("en", id, 2)
+            for (tag in supported.filter { it != "en" }) {
+                val value = stringIn(tag, id, 2)
+                assertTrue("$tag blank for $english", value.isNotBlank())
+                assertNotEquals("$tag still shows $english", english, value)
+            }
+        }
+    }
 }

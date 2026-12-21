@@ -23,6 +23,9 @@ import org.jarsi.arkphone.util.PermissionChecker
 import org.jarsi.arkphone.util.sameCaller
 import javax.inject.Inject
 
+internal fun presentedNumber(number: String?, presentation: Int): String =
+    if (presentation == CallLog.Calls.PRESENTATION_ALLOWED) number.orEmpty() else ""
+
 internal fun callTypeFrom(systemType: Int): CallType = when (systemType) {
     CallLog.Calls.INCOMING_TYPE -> CallType.INCOMING
     CallLog.Calls.OUTGOING_TYPE -> CallType.OUTGOING
@@ -95,6 +98,7 @@ class SystemCallLogRepository @Inject constructor(
                 CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME,
                 CallLog.Calls.PHONE_ACCOUNT_ID,
                 CallLog.Calls.FEATURES,
+                CallLog.Calls.NUMBER_PRESENTATION,
             )
             val entries = mutableListOf<CallLogEntry>()
             resolver.query(
@@ -102,10 +106,11 @@ class SystemCallLogRepository @Inject constructor(
                 CallLog.Calls.DATE + " DESC",
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
+                    val number = presentedNumber(cursor.getString(1), cursor.getInt(9))
                     entries += CallLogEntry(
                         id = cursor.getLong(0),
-                        number = cursor.getString(1).orEmpty(),
-                        displayName = cursor.getString(2)?.takeIf { it.isNotBlank() },
+                        number = number,
+                        displayName = cursor.getString(2)?.takeIf { number.isNotBlank() && it.isNotBlank() },
                         type = callTypeFrom(cursor.getInt(3)),
                         timestampMillis = cursor.getLong(4),
                         durationSeconds = cursor.getLong(5),

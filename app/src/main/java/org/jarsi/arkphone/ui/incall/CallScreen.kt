@@ -56,7 +56,7 @@ import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.dialpad.DialpadGrid
-import org.jarsi.arkphone.ui.theme.CallAnswerGreen
+import org.jarsi.arkphone.ui.theme.CallGreen
 import org.jarsi.arkphone.ui.theme.CallDeclineRed
 
 @Composable
@@ -286,7 +286,7 @@ private fun IncomingAnswerButtons(actions: InCallActions) {
                 haptics.confirm()
                 actions.onAnswer()
             },
-            containerColor = CallAnswerGreen,
+            containerColor = CallGreen,
             contentColor = Color.White,
             shape = CircleShape,
             modifier = Modifier.size(72.dp),

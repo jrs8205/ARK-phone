@@ -8,10 +8,34 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import kotlin.math.roundToInt
 
 /** Fixed call-action colors, independent of the theme, like in stock dialers. */
-val CallAnswerGreen = Color(0xFF188038)
+val CallGreen = Color(0xFF188038)
+// First same-hue sRGB step to reach 3:1 on Material's dark high card (#2B2930).
+internal val CallIconGreen = Color(0xFF19843A)
+
+/** Dynamic palettes vary. Keep the button green whenever the actual surface permits it. */
+internal fun callIconTint(surface: Color): Color {
+    val background = surface.luminance() + 0.05f
+    val original = CallGreen.luminance() + 0.05f
+    if (original >= 3 * background || background >= 3 * original) return CallGreen
+    fun lighter(green: Int): Color = when (green) {
+        132 -> CallIconGreen
+        else -> Color((green * 24f / 128).roundToInt(), green, (green * 56f / 128).roundToInt())
+    }
+    // Increase value at fixed hue and saturation, minimizing the change in 8-bit steps.
+    var low = 129
+    var high = 255
+    while (low < high) {
+        val mid = (low + high) / 2
+        if (lighter(mid).luminance() + 0.05f >= 3 * background) high = mid else low = mid + 1
+    }
+    return lighter(low)
+}
+
 val CallDeclineRed = Color(0xFFD32F2F)
 
 /** Fallback scheme for devices without dynamic color (API 26-30). */

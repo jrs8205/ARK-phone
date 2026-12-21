@@ -13,6 +13,8 @@ data class ContactAppAction(
     val label: String,
     /** The owning app's package, for showing its real launcher icon. */
     val packageName: String? = null,
+    /** Voice-call row's phone target, for matching a history callback without parsing a translated label. */
+    val whatsAppNumber: String? = null,
 )
 
 /** Everything stored on one contact in the system contacts provider. */

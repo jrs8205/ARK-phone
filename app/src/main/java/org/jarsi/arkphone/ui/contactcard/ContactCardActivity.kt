@@ -1,23 +1,25 @@
 package org.jarsi.arkphone.ui.contactcard
 
 import android.content.ClipData
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.net.toUri
 import android.os.Bundle
 import android.provider.ContactsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.net.toUri
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import org.jarsi.arkphone.messaging.MessagingNavigator
 import org.jarsi.arkphone.telecom.CallRouter
+import org.jarsi.arkphone.ui.components.contactActionIntent
+import org.jarsi.arkphone.ui.components.openAppAction
+import org.jarsi.arkphone.ui.components.openContactEditor
 import org.jarsi.arkphone.ui.detail.CallDetailActivity
 import org.jarsi.arkphone.ui.theme.ArkPhoneTheme
-import javax.inject.Inject
 
 @AndroidEntryPoint
 class ContactCardActivity : ComponentActivity() {
@@ -70,32 +72,8 @@ class ContactCardActivity : ComponentActivity() {
                     onOpenCallHistory = {
                         startActivity(CallDetailActivity.intent(this, it))
                     },
-                    onOpenAppAction = { action ->
-                        // The mimetype is registered by exactly one app, so the
-                        // system routes this to WhatsApp/Signal/… without a package.
-                        open(
-                            Intent(Intent.ACTION_VIEW).setDataAndType(
-                                ContentUris.withAppendedId(
-                                    ContactsContract.Data.CONTENT_URI,
-                                    action.dataId,
-                                ),
-                                action.mimeType,
-                            ),
-                        )
-                    },
-                    onEdit = { details ->
-                        val uri = details.lookupKey?.let { key ->
-                            ContactsContract.Contacts.getLookupUri(details.id, key)
-                        } ?: ContentUris.withAppendedId(
-                            ContactsContract.Contacts.CONTENT_URI,
-                            details.id,
-                        )
-                        open(
-                            Intent(Intent.ACTION_EDIT)
-                                .setDataAndType(uri, ContactsContract.Contacts.CONTENT_ITEM_TYPE)
-                                .putExtra("finishActivityOnSaveCompleted", true),
-                        )
-                    },
+                    onOpenAppAction = { openAppAction(contactActionIntent(it)) },
+                    onEdit = { openContactEditor(null, it.id, it.lookupKey) },
                     onShare = { details ->
                         details.lookupKey?.let { key ->
                             val vcard = Uri.withAppendedPath(

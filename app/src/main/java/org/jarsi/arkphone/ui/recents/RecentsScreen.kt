@@ -9,12 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMade
@@ -28,13 +27,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,19 +40,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
+import org.jarsi.arkphone.data.model.Contact
 import org.jarsi.arkphone.data.model.SimAccount
 import org.jarsi.arkphone.data.simLabelFor
 import org.jarsi.arkphone.ui.components.RowCard
 import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
+import org.jarsi.arkphone.ui.contacts.ContactRow
+import org.jarsi.arkphone.ui.theme.callIconTint
 
 @StringRes
 internal fun callTypeLabelRes(type: CallType): Int = when (type) {
@@ -119,12 +115,17 @@ fun RecentsContent(
     onOpenDetails: (String) -> Unit = {},
     onOpenNameDetails: (String) -> Unit = {},
     onWhatsAppCall: (CallLogEntry) -> Unit = {},
+    contactResults: List<Contact> = emptyList(),
+    contactsLoading: Boolean = false,
+    onOpenContact: (Long) -> Unit = {},
 ) {
+    val searching = uiState.query.isNotBlank()
+    val calls = if (uiState.hasPermission) uiState.entries else emptyList()
     when {
-        uiState.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        uiState.loading || (searching && contactsLoading) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
-        !uiState.hasPermission -> Column(
+        !uiState.hasPermission && contactResults.isEmpty() -> Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -144,23 +145,38 @@ fun RecentsContent(
                 Text(stringResource(R.string.common_grant_access))
             }
         }
-        uiState.entries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.recents_empty), style = MaterialTheme.typography.bodyLarge)
+        calls.isEmpty() && contactResults.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                stringResource(if (searching) R.string.search_no_results else R.string.recents_empty),
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
         else -> {
             val listState = rememberLazyListState()
-            val newestId = uiState.entries.firstOrNull()?.entry?.id
+            val newestId = calls.firstOrNull()?.entry?.id
+            LaunchedEffect(uiState.query) {
+                if (searching) listState.scrollToItem(0)
+            }
             // Keyed items anchor the viewport to the previously-first row, so
             // a freshly logged call would land hidden above it. When the list
             // sits at the top, keep it pinned to the newest call; a deeper
             // scroll position is left alone.
-            LaunchedEffect(newestId) {
+            LaunchedEffect(newestId, contactResults.firstOrNull()?.id) {
                 if (listState.firstVisibleItemIndex <= 1) {
                     listState.scrollToItem(0)
                 }
             }
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                items(uiState.entries, key = { it.entry.id }) { grouped ->
+                if (contactResults.isNotEmpty()) {
+                    item(key = "contacts") { SearchHeading(R.string.tab_contacts) }
+                    items(contactResults, key = { "contact-${it.id}" }) { contact ->
+                        ContactRow(contact, onCall, onOpenContact)
+                    }
+                }
+                if (searching && calls.isNotEmpty()) {
+                    item(key = "calls") { SearchHeading(R.string.tab_recents) }
+                }
+                items(calls, key = { it.entry.id }) { grouped ->
                     RecentsRow(
                         grouped = grouped,
                         simAccounts = uiState.simAccounts,
@@ -173,6 +189,16 @@ fun RecentsContent(
             }
         }
     }
+}
+
+@Composable
+private fun SearchHeading(@StringRes label: Int) {
+    Text(
+        stringResource(label),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -296,7 +322,7 @@ private fun RecentsRowItem(
                     Icon(
                         Icons.Filled.Call,
                         contentDescription = stringResource(R.string.dialpad_call),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = callIconTint(MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
             }

@@ -1,6 +1,7 @@
 package org.jarsi.arkphone.data
 
 import org.jarsi.arkphone.data.model.Contact
+import org.jarsi.arkphone.util.PhoneSearch
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,6 +20,11 @@ class ContactDedupeTest {
         val result = dedupeByContactId(rows)
         assertEquals(2, result.size)
         assertEquals("+358401111111", result[0].phoneNumber)
+        val alice = result.first()
+        assertEquals("+358402222222", PhoneSearch("040 222").match(alice)?.phoneNumber)
+        assertEquals("+358401111111", PhoneSearch("aLi").match(alice)?.phoneNumber)
+        assertEquals(null, PhoneSearch("999").match(alice))
+        assertEquals(null, PhoneSearch("0").match(contact(3, "C", "+358441234567")))
     }
 
     @Test

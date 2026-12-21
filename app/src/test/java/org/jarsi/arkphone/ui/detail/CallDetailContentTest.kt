@@ -1,5 +1,8 @@
 package org.jarsi.arkphone.ui.detail
 
+import android.app.Application
+import android.content.Intent
+import android.provider.ContactsContract.Intents.Insert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -8,15 +11,20 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
+import org.jarsi.arkphone.data.model.ContactAppAction
+import org.jarsi.arkphone.data.model.ContactMatch
+import org.jarsi.arkphone.telecom.ChatLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
@@ -56,6 +64,7 @@ class CallDetailContentTest {
         onToggleBlocked: () -> Unit = {},
         onDeleteHistory: () -> Unit = {},
         onWhatsAppCall: () -> Unit = {},
+        links: List<ChatLink> = emptyList(),
     ) {
         composeRule.setContent {
             CallDetailContent(
@@ -68,6 +77,7 @@ class CallDetailContentTest {
                 onToggleBlocked = onToggleBlocked,
                 onDeleteHistory = onDeleteHistory,
                 onWhatsAppCall = onWhatsAppCall,
+                chatLinks = links,
             )
         }
     }
@@ -125,5 +135,51 @@ class CallDetailContentTest {
         composeRule.onNodeWithText("Delete call history?").assertIsDisplayed()
         composeRule.onNodeWithText("Delete").performClick()
         assertEquals(1, deletes)
+    }
+
+    @Test
+    fun cachedDisplayNameDoesNotTurnAddIntoEdit() {
+        setContent(uiState())
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Add to contacts").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
+        composeRule.onNodeWithText("Add to contacts").performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(Intent.ACTION_INSERT_OR_EDIT, intent.action)
+        assertEquals("0401234567", intent.getStringExtra(Insert.PHONE))
+    }
+
+    @Test
+    fun savedContactShowsEditAndRecognizedRowsOnly() {
+        val action = ContactAppAction(8, "vnd.android.cursor.item/vnd.example", "Chat with Alice")
+        setContent(uiState().copy(contact = ContactMatch("Alice", null, 9), appActions = listOf(action)))
+        composeRule.onNodeWithText("Chat with Alice").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Open chat in").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
+        composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+    }
+
+    @Test
+    fun nameOnlyWhatsAppCallerKeepsCallbackWithoutNumberActions() {
+        setContent(uiState().copy(number = ""))
+        composeRule.onNodeWithContentDescription("Call on WhatsApp").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
+    }
+
+    @Test
+    fun unknownRecipientShowsNeutralInstalledLinksEvenWithCallback() {
+        val link = ChatLink("com.whatsapp", android.net.Uri.parse("https://wa.me/358401234567"), "WhatsApp")
+        setContent(uiState(), links = listOf(link))
+        composeRule.onNodeWithText("Open chat in").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Connected apps").assertDoesNotExist()
+        composeRule.onNodeWithText("WhatsApp").performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(link.packageName, intent.`package`)
+        assertEquals(link.uri, intent.data)
     }
 }

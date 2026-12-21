@@ -1,17 +1,20 @@
 package org.jarsi.arkphone.ui.messages
 
+import android.text.format.DateFormat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Date
 import org.jarsi.arkphone.data.model.Conversation
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -286,5 +289,23 @@ class MessagesContentTest {
             .assertIsDisplayed()
         composeRule.onNodeWithTag("grant_sms").performClick()
         assertEquals(true, requested)
+    }
+
+    @Test
+    fun todaysRowShowsTheSystemClockTime() {
+        val now = Date()
+        val row = item()
+        val today = row.copy(conversation = row.conversation.copy(timestampMillis = now.time))
+        composeRule.setContent {
+            MessagesContent(
+                uiState = MessagesUiState(loading = false, conversations = listOf(today)),
+                onQueryChange = {},
+                onOpenThread = {},
+                onNewMessage = {},
+                onRequestPermission = {},
+            )
+        }
+        val format = DateFormat.getTimeFormat(ApplicationProvider.getApplicationContext())
+        composeRule.onNodeWithText(format.format(now)).assertIsDisplayed()
     }
 }

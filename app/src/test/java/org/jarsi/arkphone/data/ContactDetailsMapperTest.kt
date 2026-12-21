@@ -158,6 +158,7 @@ class ContactDetailsMapperTest {
                     dataId = 41,
                     mimeType = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call",
                     label = "Voice call +358 44 5552841",
+                    whatsAppNumber = "358445552841",
                 ),
                 ContactAppAction(
                     dataId = 42,

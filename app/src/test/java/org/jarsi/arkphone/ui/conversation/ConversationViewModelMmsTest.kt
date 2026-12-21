@@ -71,7 +71,7 @@ class ConversationViewModelMmsTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.address == null) {
+            while (state.address == null || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onAttachImage(Uri.parse("content://media/1"))
@@ -97,7 +97,7 @@ class ConversationViewModelMmsTest {
         viewModel.open(3L)
         viewModel.uiState.test {
             var state = awaitItem()
-            while (state.address == null) {
+            while (state.address == null || state.contactPending) {
                 state = awaitItem()
             }
             viewModel.onAttachImage(Uri.parse("content://media/2"))

@@ -35,7 +35,12 @@
     <string name="dialpad_long_press_speed_dial">Discagem rápida</string>
     <string name="dialpad_clear">Apagar número</string>
     <string name="dialpad_history_suggestion">Chamada anterior</string>
-    <string name="recents_search_hint">Pesquisar chamadas</string>
+    <string name="recents_search_hint">Pesquisar chamadas e contatos</string>
+    <string name="search_no_results">Sem resultados</string>
+    <string name="add_to_contacts">Adicionar aos contatos</string>
+    <string name="action_unavailable">Não foi possível abrir o app</string>
+    <string name="open_chat_in">Abrir conversa no app</string>
+    <string name="open_picture">Abrir imagem %1$d</string>
     <string name="recents_filter_all">Todas</string>
     <string name="recents_filter_missed">Perdidas</string>
     <string name="recents_filter_outgoing">Efetuadas</string>

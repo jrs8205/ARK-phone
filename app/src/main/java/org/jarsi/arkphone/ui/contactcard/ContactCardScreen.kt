@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -19,7 +17,6 @@ import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Cake
@@ -33,42 +30,42 @@ import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.data.model.ContactDetails
 import org.jarsi.arkphone.data.model.LabeledField
+import org.jarsi.arkphone.ui.components.ConnectedApps
 import org.jarsi.arkphone.ui.components.ContactAvatar
+import org.jarsi.arkphone.ui.components.SectionCard
 import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
+import org.jarsi.arkphone.ui.theme.CallGreen
+import org.jarsi.arkphone.ui.theme.callIconTint
 
 @Composable
 fun ContactCardScreen(
@@ -265,6 +262,7 @@ private fun ContactCardDetails(
                 modifier = Modifier.padding(vertical = 16.dp),
             ) {
                 Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = CallGreen, contentColor = Color.White),
                     onClick = {
                         haptics.confirm()
                         onCall(firstNumber)
@@ -297,6 +295,7 @@ private fun ContactCardDetails(
                 FieldRow(
                     field = field,
                     icon = Icons.Filled.Call,
+                    tint = callIconTint(MaterialTheme.colorScheme.surfaceContainerHigh),
                     onTap = { onCall(field.value) },
                     trailing = {
                         IconButton(
@@ -363,19 +362,7 @@ private fun ContactCardDetails(
                 )
             }
         }
-        if (details.appActions.isNotEmpty()) {
-            SectionTitle(stringResource(R.string.contact_card_connected_apps))
-            SectionCard(true) {
-                details.appActions.forEach { action ->
-                    ListItem(
-                        modifier = Modifier.clickableListItem { onOpenAppAction(action) },
-                        colors = transparentListItemColors(),
-                        headlineContent = { Text(action.label) },
-                        leadingContent = { AppActionIcon(action) },
-                    )
-                }
-            }
-        }
+        ConnectedApps(details.appActions, onOpenAppAction)
         SectionCard(true) {
             details.lookupKey?.let {
                 ListItem(
@@ -443,60 +430,11 @@ private fun ContactCardDetails(
 }
 
 @Composable
-private fun AppActionIcon(action: ContactAppAction) {
-    val context = LocalContext.current
-    // The owning app's real launcher icon; nothing trademarked ships with us.
-    val appIcon = remember(action.packageName) {
-        action.packageName?.let { pkg ->
-            runCatching { context.packageManager.getApplicationIcon(pkg) }.getOrNull()
-        }
-    }
-    when {
-        appIcon != null -> AsyncImage(
-            model = appIcon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-        )
-        action.mimeType.contains("whatsapp") -> Icon(
-            painterResource(R.drawable.ic_whatsapp),
-            contentDescription = null,
-            tint = Color.Unspecified,
-        )
-        else -> Icon(Icons.Outlined.Apps, contentDescription = null)
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun SectionCard(visible: Boolean, content: @Composable () -> Unit) {
-    if (!visible) return
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        Column { content() }
-    }
-}
-
-@Composable
 private fun FieldRow(
     field: LabeledField,
     icon: ImageVector,
     onTap: (() -> Unit)?,
+    tint: Color = LocalContentColor.current,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     ListItem(
@@ -504,7 +442,7 @@ private fun FieldRow(
         colors = transparentListItemColors(),
         headlineContent = { Text(field.value) },
         supportingContent = field.label?.let { label -> { Text(label) } },
-        leadingContent = { Icon(icon, contentDescription = null) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = tint) },
         trailingContent = trailing,
     )
 }

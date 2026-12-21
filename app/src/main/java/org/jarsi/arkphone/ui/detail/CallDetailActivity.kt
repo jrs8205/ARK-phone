@@ -52,14 +52,11 @@ class CallDetailActivity : ComponentActivity() {
         enableEdgeToEdge()
         val number = intent.getStringExtra(EXTRA_NUMBER).orEmpty()
         val name = intent.getStringExtra(EXTRA_NAME).orEmpty()
-        when {
-            number.isNotBlank() -> viewModel.setNumber(number)
-            name.isNotBlank() -> viewModel.setNameKey(name)
-            else -> {
-                finish()
-                return
-            }
+        if (number.isBlank() && name.isBlank()) {
+            finish()
+            return
         }
+        if (number.isBlank()) viewModel.setNameKey(name)
         setContent {
             ArkPhoneTheme {
                 CallDetailScreen(
@@ -75,6 +72,12 @@ class CallDetailActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The editor can save, merge, or cancel without returning a result URI.
+        intent.getStringExtra(EXTRA_NUMBER)?.takeIf { it.isNotBlank() }?.let(viewModel::setNumber)
     }
 
     private fun openMessagingApp(number: String) {

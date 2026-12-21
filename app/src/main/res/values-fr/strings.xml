@@ -35,7 +35,12 @@
     <string name="dialpad_long_press_speed_dial">Numérotation rapide</string>
     <string name="dialpad_clear">Effacer le numéro</string>
     <string name="dialpad_history_suggestion">Appel précédent</string>
-    <string name="recents_search_hint">Rechercher des appels</string>
+    <string name="recents_search_hint">Rechercher des appels et des contacts</string>
+    <string name="search_no_results">Aucun résultat</string>
+    <string name="add_to_contacts">Ajouter aux contacts</string>
+    <string name="action_unavailable">Impossible d’ouvrir l’application</string>
+    <string name="open_chat_in">Ouvrir une discussion dans</string>
+    <string name="open_picture">Ouvrir l’image %1$d</string>
     <string name="recents_filter_all">Tous</string>
     <string name="recents_filter_missed">Manqués</string>
     <string name="recents_filter_outgoing">Sortants</string>

@@ -2,11 +2,15 @@ package org.jarsi.arkphone.ui.detail
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.cash.turbine.test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.jarsi.arkphone.data.ContactsRepository
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
+import org.jarsi.arkphone.data.model.ContactAppAction
+import org.jarsi.arkphone.data.model.ContactDetails
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.testing.FakeBlockedNumbersRepository
 import org.jarsi.arkphone.testing.FakeCallLogRepository
@@ -172,5 +176,57 @@ class CallDetailViewModelTest {
             while (state.loading) state = awaitItem()
         }
         assertEquals(listOf("0401234567"), callLog.deletedNumbers)
+    }
+
+    @Test
+    fun resumeReplacesCachedNameAndLoadsAppsThenDropsStaleContact() = runTest {
+        val number = "0401234567"
+        val calls = FakeCallLogRepository().apply { entries.value = listOf(entry(1, number).copy(displayName = "Old")) }
+        val contacts = FakeContactsRepository()
+        val model = CallDetailViewModel(
+            calls, contacts, FakeBlockedNumbersRepository(), FakeWhatsAppCallLogRepository(), FakeSimAccountRepository(),
+        )
+        model.setNumber(number)
+        model.uiState.test {
+            advanceUntilIdle()
+            assertEquals("Old", expectMostRecentItem().displayName)
+            val action = ContactAppAction(8, "vnd.android.cursor.item/vnd.example", "Chat")
+            contacts.matchesByNumber[number] = ContactMatch("New", null, 9, lookupKey = "key")
+            contacts.detailsById[9] = ContactDetails(9, "New", null, false, appActions = listOf(action))
+            model.refreshContact()
+            advanceUntilIdle()
+            val saved = expectMostRecentItem()
+            assertEquals("New", saved.displayName)
+            assertEquals(9L, saved.contact?.contactId)
+            assertEquals(listOf(action), saved.appActions)
+            contacts.matchesByNumber.clear()
+            model.refreshContact()
+            advanceUntilIdle()
+            val unknown = expectMostRecentItem()
+            assertEquals(null, unknown.contact)
+            assertTrue(unknown.appActions.isEmpty())
+        }
+    }
+
+    @Test
+    fun aSlowPreviousLookupCannotReplaceTheNextCaller() = runTest {
+        val first = CompletableDeferred<ContactMatch?>()
+        val contacts = object : ContactsRepository by FakeContactsRepository() {
+            override suspend fun lookupContact(number: String) =
+                if (number == "12345") first.await() else ContactMatch("Second", null, 2)
+        }
+        val model = CallDetailViewModel(
+            FakeCallLogRepository(), contacts, FakeBlockedNumbersRepository(),
+            FakeWhatsAppCallLogRepository(), FakeSimAccountRepository(),
+        )
+        model.uiState.test {
+            model.setNumber("12345")
+            advanceUntilIdle()
+            model.setNumber("54321")
+            advanceUntilIdle()
+            first.complete(ContactMatch("First", null, 1))
+            advanceUntilIdle()
+            assertEquals("Second", expectMostRecentItem().displayName)
+        }
     }
 }

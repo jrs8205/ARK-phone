@@ -1,6 +1,5 @@
 package org.jarsi.arkphone.ui.conversation
 
-import androidx.compose.foundation.text.KeyboardOptions
 import android.content.Intent
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -13,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,17 +23,19 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -61,16 +63,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -81,14 +84,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import androidx.compose.ui.res.pluralStringResource
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
 import org.jarsi.arkphone.ui.components.ContactAvatar
+import org.jarsi.arkphone.ui.components.ContactMenuItem
 import org.jarsi.arkphone.ui.components.SelectionTopBar
+import org.jarsi.arkphone.ui.messages.rememberMessageTimes
+import org.jarsi.arkphone.ui.theme.callIconTint
 
 @Composable
 fun ConversationScreen(
@@ -100,6 +106,10 @@ fun ConversationScreen(
     initialComposerText: String = "",
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshContact()
+        onPauseOrDispose { }
+    }
     val context = LocalContext.current
     LaunchedEffect(uiState.messages.size, uiState.messages.lastOrNull()?.id) {
         if (uiState.messages.isNotEmpty()) viewModel.onMessagesViewed()
@@ -169,6 +179,7 @@ fun ConversationContent(
     var viewerImageUri by remember { mutableStateOf<String?>(null) }
     var linkDialogNumber by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val times = rememberMessageTimes()
     val rows = uiState.rows
     LaunchedEffect(rows.size) {
         if (rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex)
@@ -241,6 +252,7 @@ fun ConversationContent(
                     is ConversationRow.DaySeparator -> DaySeparatorRow(row.epochMillis)
                     is ConversationRow.MessageRow -> MessageBubble(
                         message = row.message,
+                        time = times.time(row.message.timestampMillis),
                         onRetry = onRetry,
                         selectionActive = uiState.selectionActive,
                         selected = row.message.selectionKey in uiState.selectedMessageKeys,
@@ -394,6 +406,7 @@ private fun ConversationTopBar(
                 IconButton(onClick = onCall) {
                     Icon(
                         Icons.Filled.Call,
+                        tint = callIconTint(MaterialTheme.colorScheme.surface),
                         contentDescription = stringResource(R.string.conversation_call),
                     )
                 }
@@ -417,6 +430,9 @@ private fun ConversationTopBar(
                             Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
                         },
                     )
+                }
+                if (!uiState.isGroup && !uiState.contactPending) {
+                    ContactMenuItem(uiState.address, uiState.contactId, uiState.lookupKey) { onMenuOpenChange(false) }
                 }
                 if (uiState.address != null && uiState.canBlock) {
                     DropdownMenuItem(
@@ -448,6 +464,8 @@ private fun ConversationTopBar(
         },
     )
 }
+
+internal val ComposerAttachIcon get() = Icons.Filled.AddPhotoAlternate
 
 @Composable
 private fun ComposerRow(
@@ -496,7 +514,7 @@ private fun ComposerRow(
                 modifier = Modifier.testTag("composer_attach"),
             ) {
                 Icon(
-                    Icons.Filled.Image,
+                    ComposerAttachIcon,
                     contentDescription = stringResource(R.string.message_attach),
                 )
             }
@@ -554,6 +572,7 @@ private fun DaySeparatorRow(epochMillis: Long) {
 @Composable
 private fun MessageBubble(
     message: Message,
+    time: String,
     onRetry: (Message) -> Unit,
     selectionActive: Boolean = false,
     selected: Boolean = false,
@@ -604,8 +623,26 @@ private fun MessageBubble(
             )
         }
         if (!incoming) Spacer(Modifier.weight(0.2f))
+        // Keep the text, clock, status and image actions on the same accessible node.
+        val images = if (selectionActive) emptyList() else message.attachments
+        val imageActions = images.mapIndexed { index, image ->
+            CustomAccessibilityAction(stringResource(R.string.open_picture, index + 1)) {
+                onOpenImage(image.partUri)
+                true
+            }
+        }
+        val currentOpen by rememberUpdatedState(onOpenImage)
+        val currentToggle by rememberUpdatedState(onToggle)
         Column(
-            modifier = Modifier.weight(0.8f, fill = false),
+            modifier = Modifier
+                .weight(0.8f)
+                .wrapContentWidth(if (incoming) Alignment.Start else Alignment.End)
+                .testTag(if (incoming) "bubble_in" else "bubble_out")
+                .combinedClickable(
+                    onClick = bubbleClick,
+                    onLongClick = { onToggle(message) },
+                )
+                .semantics { if (imageActions.isNotEmpty()) customActions = imageActions },
             horizontalAlignment = if (incoming) Alignment.Start else Alignment.End,
         ) {
             Surface(
@@ -615,12 +652,6 @@ private fun MessageBubble(
                 } else {
                     MaterialTheme.colorScheme.primaryContainer
                 },
-                modifier = Modifier
-                    .testTag(if (incoming) "bubble_in" else "bubble_out")
-                    .combinedClickable(
-                        onClick = bubbleClick,
-                        onLongClick = { onToggle(message) },
-                    ),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                     message.attachments.forEach { attachment ->
@@ -632,16 +663,14 @@ private fun MessageBubble(
                                 .padding(bottom = 4.dp)
                                 .sizeIn(maxWidth = 240.dp, maxHeight = 240.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .combinedClickable(
-                                    onClick = {
-                                        if (selectionActive) {
-                                            onToggle(message)
-                                        } else {
-                                            onOpenImage(attachment.partUri)
-                                        }
-                                    },
-                                    onLongClick = { onToggle(message) },
-                                )
+                                .pointerInput(attachment.partUri, selectionActive, message) {
+                                    detectTapGestures(
+                                        onTap = {
+                                            if (selectionActive) currentToggle(message) else currentOpen(attachment.partUri)
+                                        },
+                                        onLongPress = { currentToggle(message) },
+                                    )
+                                }
                                 .testTag("mms_image"),
                         )
                     }
@@ -727,17 +756,22 @@ private fun MessageBubble(
                 }
                 else -> null
             }
-            if (statusText != null) {
+            Row(
+                modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
-                    text = statusText,
+                    text = time,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (failed) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (statusText != null) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (incoming) Spacer(Modifier.weight(0.2f))

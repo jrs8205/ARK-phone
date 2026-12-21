@@ -1,18 +1,17 @@
 package org.jarsi.arkphone.ui.contacts
 
+import android.content.Intent
+import android.provider.ContactsContract
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import android.content.Intent
-import android.provider.ContactsContract
-import android.widget.Toast
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.PersonAdd
@@ -22,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +43,7 @@ import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
 import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
+import org.jarsi.arkphone.ui.theme.callIconTint
 
 @Composable
 fun ContactsScreen(
@@ -191,7 +190,7 @@ fun ContactsContent(
 }
 
 @Composable
-private fun ContactRow(
+internal fun ContactRow(
     contact: Contact,
     onCall: (String) -> Unit,
     onOpenContact: (Long) -> Unit,
@@ -236,7 +235,7 @@ private fun ContactRowItem(
                     Icon(
                         Icons.Filled.Call,
                         contentDescription = stringResource(R.string.dialpad_call),
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = callIconTint(MaterialTheme.colorScheme.surfaceContainerHigh),
                     )
                 }
             }

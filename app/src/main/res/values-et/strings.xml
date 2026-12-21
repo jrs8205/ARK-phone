@@ -35,7 +35,12 @@
     <string name="dialpad_long_press_speed_dial">Kiirvalimine</string>
     <string name="dialpad_clear">Kustuta number</string>
     <string name="dialpad_history_suggestion">Varasem kõne</string>
-    <string name="recents_search_hint">Otsi kõnesid</string>
+    <string name="recents_search_hint">Otsi kõnedest ja kontaktidest</string>
+    <string name="search_no_results">Tulemusi ei leitud</string>
+    <string name="add_to_contacts">Lisa kontaktidesse</string>
+    <string name="action_unavailable">Rakendust ei saanud avada</string>
+    <string name="open_chat_in">Ava vestlus rakenduses</string>
+    <string name="open_picture">Ava pilt %1$d</string>
     <string name="recents_filter_all">Kõik</string>
     <string name="recents_filter_missed">Vastamata</string>
     <string name="recents_filter_outgoing">Väljuvad</string>

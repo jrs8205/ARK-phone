@@ -8,6 +8,15 @@ internal fun minutesOfDay(epochMillis: Long): Int {
     return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
 }
 
+/** Reject hidden caller sentinels, service codes, post-dial strings and sender IDs
+ *  before extracting any digits for an external action. */
+internal fun isContactNumber(number: String?): Boolean {
+    val value = number?.trim()?.removePrefix("+") ?: return false
+    return (value.firstOrNull()?.isDigit() == true || value.startsWith('(')) &&
+        value.any { it in '0'..'9' } &&
+        value.all { it in '0'..'9' || it.isWhitespace() || it in "().-" }
+}
+
 /** Digits of an internationally formatted number ("+358…" or "00358…"), else null. */
 internal fun internationalDigits(number: String): String? {
     val compact = number.filterNot { it.isWhitespace() }
