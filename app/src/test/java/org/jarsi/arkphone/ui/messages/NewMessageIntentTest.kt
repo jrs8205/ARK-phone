@@ -21,6 +21,21 @@ import org.robolectric.Shadows.shadowOf
 class NewMessageIntentTest {
 
     @Test
+    fun sharedBodyPrefersNonBlankTextThenSmsBodyThenDecodedQuery() {
+        val intent = Intent(Intent.ACTION_SENDTO, "sms:123?body=a%26b".toUri())
+            .putExtra("sms_body", " keep %20 ")
+            .putExtra(Intent.EXTRA_TEXT, "first")
+        assertEquals("first", sharedBody(intent))
+        intent.putExtra(Intent.EXTRA_TEXT, " ")
+        assertEquals(" keep %20 ", sharedBody(intent))
+        intent.putExtra("sms_body", "\n")
+        assertEquals("a&b", sharedBody(intent))
+        intent.data = "smsto:123".toUri()
+        intent.putExtra("sms_body", "alone")
+        assertEquals("alone", sharedBody(intent))
+    }
+
+    @Test
     fun `shared body comes from the text extra`() {
         val intent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "Moro")
         assertEquals("Moro", sharedBody(intent))

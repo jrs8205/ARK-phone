@@ -3,11 +3,13 @@ package org.jarsi.arkphone.ui.dialpad
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.view.KeyEvent
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
@@ -18,6 +20,9 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -36,6 +41,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadows.ShadowKeyEvent
+
+// Robolectric 4.16's key map handles Shift only and emits a printable
+// letter even for Ctrl+A/C/V. Physical shortcuts have no typed character.
+@Implements(KeyEvent::class)
+class ShortcutKeyEvent : ShadowKeyEvent() {
+    @RealObject private lateinit var event: KeyEvent
+
+    @Implementation
+    fun getUnicodeChar(): Int = if (event.isCtrlPressed) 0 else event.getUnicodeChar(event.metaState)
+}
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -43,6 +62,54 @@ class DialpadContentTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    @OptIn(ExperimentalComposeUiApi::class)
+    fun hardwareEditingAndNavigationWorkWithoutAnIme() {
+        val field = TextFieldState("1234", TextRange(1, 3))
+        var sessions = 0
+        composeRule.setContent {
+            InterceptPlatformTextInput(interceptor = { _, _ -> sessions++; awaitCancellation() }) {
+                DialpadNumberField(field, "FI")
+            }
+        }
+        val input = composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        input.performKeyInput {
+            pressKey(Key.B)
+            pressKey(Key.Five)
+            pressKey(Key.A)
+            pressKey(Key.Spacebar)
+            pressKey(Key.Plus)
+            pressKey(Key(KeyEvent.KEYCODE_STAR))
+            pressKey(Key.Pound)
+        }
+        composeRule.runOnIdle { assertEquals("15+*#4", field.text.toString()) }
+        input.performKeyInput {
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.Backspace)
+            pressKey(Key.Delete)
+        }
+        composeRule.runOnIdle {
+            assertEquals("15+4", field.text.toString())
+            assertEquals(0, sessions)
+        }
+    }
+
+    @Test
+    @Config(shadows = [ShortcutKeyEvent::class])
+    fun hardwareSelectAllCopyAndPasteReachTheField() {
+        val field = TextFieldState("15+4", TextRange(3))
+        composeRule.setContent { DialpadNumberField(field, "FI") }
+        val input = composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        input.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.A) } }
+        composeRule.runOnIdle { assertEquals(TextRange(0, 4), field.selection) }
+        input.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        composeRule.waitForIdle()
+        input.performKeyInput { pressKey(Key.Six) }
+        composeRule.runOnIdle { assertEquals("6", field.text.toString()) }
+        input.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.V) } }
+        composeRule.runOnIdle { assertEquals("615+4", field.text.toString()) }
+    }
 
     @Test
     fun dialFieldOpensWithAnEditableCursor() {
@@ -63,7 +130,7 @@ class DialpadContentTest {
     fun tappingASeparatorEditsTheAdjacentRawDigitsWithoutStartingAnIme() {
         val vm = DialpadViewModel(
             FakeContactsRepository(), FakeSpeedDialRepository(), FakeCallLogRepository(),
-            DialingRegion { "FI" }, Dispatchers.Default,
+            DialingRegion { "FI" }, Dispatchers.Default, FakeDialpadTelephony(),
         )
         vm.setNumber("6502530000")
         var platformSessions = 0

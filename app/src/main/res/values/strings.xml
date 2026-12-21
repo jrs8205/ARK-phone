@@ -361,4 +361,11 @@
     <string name="schedule_error">Could not schedule the message. Check the SIM and permissions.</string>
     <string name="draft_error">Could not save this draft.</string>
     <string name="schedule_confirm">Schedule</string>
+    <string name="dialpad_type_code">Type this code on the keypad to use it.</string>
+    <string name="device_information">Device information</string>
+    <string name="imei_unavailable">ARK-phone cannot read all IMEIs. Check the device information in Settings.</string>
+    <string name="search_delete_last">Delete last character</string>
+    <string name="conversation_delete_failed">Could not delete the conversation.</string>
+    <string name="shortcut_search">Search</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>

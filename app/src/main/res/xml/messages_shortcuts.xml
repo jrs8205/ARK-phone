@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="messages_new_message"
+        android:icon="@drawable/ic_shortcut_new_message"
+        android:shortcutShortLabel="@string/messages_new">
+        <intent
+            android:action="org.jarsi.arkphone.action.NEW_MESSAGE"
+            android:targetPackage="org.jarsi.arkphone"
+            android:targetClass="org.jarsi.arkphone.ShortcutRelayActivity" />
+    </shortcut>
+</shortcuts>

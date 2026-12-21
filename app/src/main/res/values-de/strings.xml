@@ -356,4 +356,11 @@
     <string name="schedule_error">Nachricht konnte nicht geplant werden. Prüfe SIM und Berechtigungen.</string>
     <string name="draft_error">Entwurf konnte nicht gespeichert werden.</string>
     <string name="schedule_confirm">Planen</string>
+    <string name="dialpad_type_code">Gib diesen Code über den Ziffernblock ein, um ihn zu verwenden.</string>
+    <string name="device_information">Geräteinformationen</string>
+    <string name="imei_unavailable">ARK-Telefon kann nicht alle IMEI-Nummern lesen. Sieh in den Einstellungen unter Geräteinformationen nach.</string>
+    <string name="search_delete_last">Letztes Zeichen löschen</string>
+    <string name="conversation_delete_failed">Die Unterhaltung konnte nicht gelöscht werden.</string>
+    <string name="shortcut_search">Suchen</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>

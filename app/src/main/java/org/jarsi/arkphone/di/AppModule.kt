@@ -88,6 +88,8 @@ import org.jarsi.arkphone.telecom.TtsSpeechEngine
 import org.jarsi.arkphone.telecom.WhatsAppAvailability
 import org.jarsi.arkphone.telecom.WhatsAppCallLauncher
 import org.jarsi.arkphone.telecom.WhatsAppCaller
+import org.jarsi.arkphone.ui.dialpad.AndroidDialpadTelephony
+import org.jarsi.arkphone.ui.dialpad.DialpadTelephony
 import org.jarsi.arkphone.util.AndroidNotificationAccessChecker
 import org.jarsi.arkphone.util.AndroidPermissionChecker
 import org.jarsi.arkphone.util.Clock
@@ -123,6 +125,9 @@ abstract class AppModule {
     @Binds
     @Singleton
     abstract fun bindPermissionChecker(impl: AndroidPermissionChecker): PermissionChecker
+
+    @Binds
+    abstract fun bindDialpadTelephony(impl: AndroidDialpadTelephony): DialpadTelephony
 
     @Binds
     @Singleton

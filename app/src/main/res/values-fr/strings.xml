@@ -364,4 +364,11 @@
     <string name="schedule_error">Programmation impossible. Vérifiez la carte SIM et les autorisations.</string>
     <string name="draft_error">Impossible d’enregistrer le brouillon.</string>
     <string name="schedule_confirm">Programmer</string>
+    <string name="dialpad_type_code">Saisissez ce code sur le clavier numérique pour l’utiliser.</string>
+    <string name="device_information">Informations sur l’appareil</string>
+    <string name="imei_unavailable">ARK-téléphone ne peut pas lire tous les numéros IMEI. Consultez les informations sur l’appareil dans les paramètres.</string>
+    <string name="search_delete_last">Supprimer le dernier caractère</string>
+    <string name="conversation_delete_failed">Impossible de supprimer la conversation.</string>
+    <string name="shortcut_search">Rechercher</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>

@@ -356,4 +356,11 @@
     <string name="schedule_error">Viestin ajastus epäonnistui. Tarkista SIM-kortti ja käyttöoikeudet.</string>
     <string name="draft_error">Luonnosta ei voitu tallentaa.</string>
     <string name="schedule_confirm">Ajasta</string>
+    <string name="dialpad_type_code">Syötä koodi numeronäppäimistöllä.</string>
+    <string name="device_information">Laitteen tiedot</string>
+    <string name="imei_unavailable">ARK-puhelin ei voi lukea kaikkia IMEI-tunnuksia. Tarkista laitteen tiedot asetuksista.</string>
+    <string name="search_delete_last">Poista viimeinen merkki</string>
+    <string name="conversation_delete_failed">Keskustelua ei voitu poistaa.</string>
+    <string name="shortcut_search">Haku</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>

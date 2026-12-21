@@ -74,7 +74,17 @@ fun MessagesScreen(
 ) {
     val viewModel: MessagesViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val deleteFailed by viewModel.deleteFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    if (deleteFailed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDeleteFailure,
+            text = { Text(stringResource(R.string.conversation_delete_failed)) },
+            confirmButton = {
+                TextButton(viewModel::dismissDeleteFailure) { Text(stringResource(R.string.common_ok)) }
+            },
+        )
+    }
     LifecycleResumeEffect(Unit) {
         viewModel.refreshPermissionState()
         onPauseOrDispose { }

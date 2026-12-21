@@ -356,4 +356,11 @@
     <string name="schedule_error">Sõnumi ajastamine nurjus. Kontrolli SIM-kaarti ja õigusi.</string>
     <string name="draft_error">Mustandit ei saanud salvestada.</string>
     <string name="schedule_confirm">Ajasta</string>
+    <string name="dialpad_type_code">Koodi kasutamiseks sisesta see numbriklahvistikul.</string>
+    <string name="device_information">Seadme teave</string>
+    <string name="imei_unavailable">ARK-telefon ei saa kõiki IMEI-numbreid lugeda. Vaata seadme teavet seadetest.</string>
+    <string name="search_delete_last">Kustuta viimane märk</string>
+    <string name="conversation_delete_failed">Vestlust ei saanud kustutada.</string>
+    <string name="shortcut_search">Otsi</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>

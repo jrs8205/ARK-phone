@@ -4,16 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.jarsi.arkphone.telecom.FakeCallHandle
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -39,6 +43,30 @@ class MainCallNavigationTest {
             val config = field.fetchSemanticsNode().config
             assertEquals("*1823#", config[SemanticsProperties.EditableText].text)
             assertEquals(TextRange(3), config[SemanticsProperties.TextSelectionRange])
+        }
+    }
+
+    @Test
+    fun externalCodesSurviveColdAndWarmIntentsWithoutCallingOrOpeningDeviceInfo() {
+        fun incoming(action: String, number: String) =
+            Intent(action, Uri.fromParts("tel", number, null), context, MainActivity::class.java)
+        val secret = "*#*#4636#*#*"
+        ActivityScenario.launch<MainActivity>(incoming(Intent.ACTION_DIAL, secret)).use { scenario ->
+            compose.onNodeWithText("Continue").performClick()
+            val field = compose.onNode(hasSetTextAction())
+            fun assertBlocked(number: String) {
+                compose.onNodeWithContentDescription("Call").performSemanticsAction(SemanticsActions.OnClick)
+                assertEquals(number, field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+                assertEquals(context.getString(R.string.dialpad_type_code),
+                    org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+            }
+            assertBlocked(secret)
+            scenario.onActivity {
+                InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, incoming(Intent.ACTION_VIEW, "*#06#"))
+            }
+            assertBlocked("*#06#")
+            scenario.recreate()
+            assertBlocked("*#06#")
         }
     }
 

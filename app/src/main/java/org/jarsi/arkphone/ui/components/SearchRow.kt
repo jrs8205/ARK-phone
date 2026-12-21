@@ -8,8 +8,14 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.jarsi.arkphone.R
@@ -23,8 +29,18 @@ fun SearchRow(
     placeholder: String,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onFocusSearch: (() -> Unit)? = null,
 ) {
     val haptics = rememberHaptics()
+    val focus = remember { FocusRequester() }
+    if (onFocusSearch != null && LocalWindowInfo.current.isWindowFocused) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(Unit) {
+            focus.requestFocus()
+            keyboard?.show()
+            onFocusSearch()
+        }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -35,7 +51,7 @@ fun SearchRow(
             value = query,
             onValueChange = onQueryChange,
             placeholder = placeholder,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).focusRequester(focus),
         )
         IconButton(
             onClick = {

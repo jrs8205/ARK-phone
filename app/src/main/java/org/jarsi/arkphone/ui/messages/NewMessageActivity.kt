@@ -39,6 +39,8 @@ internal fun sharedBody(intent: Intent): String? {
     // would return null for those.
     intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
         ?.takeIf { it.isNotBlank() }?.let { return it }
+    intent.getCharSequenceExtra("sms_body")?.toString()
+        ?.takeIf { it.isNotBlank() }?.let { return it }
     // Split the still-encoded form so an encoded '&' inside the body value
     // survives, then decode exactly once.
     return intent.data?.encodedSchemeSpecificPart

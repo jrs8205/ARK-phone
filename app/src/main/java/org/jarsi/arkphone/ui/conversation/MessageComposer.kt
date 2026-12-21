@@ -63,7 +63,7 @@ class MessageComposer @Inject constructor(
         active to selected
     }
 
-    fun submit(sending: Boolean = false, action: suspend () -> Unit) {
+    fun submit(sending: Boolean = false, failure: Int = R.string.schedule_error, action: suspend () -> Unit) {
         if (draft.busy) return
         draft.busy = true
         if (sending) draft.beginSend() else draft.flush()
@@ -75,7 +75,7 @@ class MessageComposer @Inject constructor(
                 if (sending) {
                     draft.failedStart()
                     error = R.string.incall_reject_message_failed
-                } else error = R.string.schedule_error
+                } else error = failure
             } finally {
                 draft.busy = false
             }
@@ -117,13 +117,13 @@ class MessageComposer @Inject constructor(
         recipients: suspend () -> List<String>,
         deleteThread: suspend () -> Boolean,
         done: () -> Unit,
-    ) = submit {
+    ) = submit(failure = R.string.conversation_delete_failed) {
         // A missing participant list still permits deletion by the provider's thread id.
         val key = deletionKey(recipients)
         val deleted = if (key == null) deleteThread() else engine.delete(key, deleteThread)
         if (deleted) {
             draft.reset()
             done()
-        } else error = R.string.action_unavailable
+        } else error = R.string.conversation_delete_failed
     }
 }

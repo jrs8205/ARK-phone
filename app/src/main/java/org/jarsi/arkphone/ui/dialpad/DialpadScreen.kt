@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.ContactsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +71,22 @@ fun DialpadScreen(
         }
     }
     val context = LocalContext.current
+    var showImeis by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        viewModel.userCodes.collect { code ->
+            when (code) {
+                DialpadCode.Imei -> showImeis = true
+                is DialpadCode.Secret -> try {
+                    viewModel.telephony.sendSpecialCode(code.digits)
+                } catch (_: RuntimeException) {
+                    // The dialer role or telephony service may have gone away.
+                    return@collect
+                }
+            }
+            viewModel.onClear()
+        }
+    }
+    if (showImeis) ImeiDialog(viewModel.telephony) { showImeis = false }
     var pendingSpeedDialDigit by rememberSaveable { mutableStateOf<Int?>(null) }
     val speedDialPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -87,7 +105,11 @@ fun DialpadScreen(
             countryIso = viewModel.countryIso,
             onKey = viewModel::onKey,
             onDelete = viewModel::onDelete,
-            onCall = { onCall(viewModel.field.text.toString()) },
+            onCall = {
+                val number = viewModel.field.text.toString()
+                if (dialpadCode(number) == null) onCall(number)
+                else Toast.makeText(context, R.string.dialpad_type_code, Toast.LENGTH_SHORT).show()
+            },
             onSuggestion = { number -> viewModel.setNumber(number) },
             onClear = viewModel::onClear,
             onVoicemail = onVoicemail,

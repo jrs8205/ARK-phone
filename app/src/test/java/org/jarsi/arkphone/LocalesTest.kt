@@ -2,6 +2,7 @@ package org.jarsi.arkphone
 
 import android.app.Application
 import android.content.res.Configuration
+import android.util.Xml
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -10,6 +11,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.xmlpull.v1.XmlPullParser
+import java.io.File
 import java.util.Locale
 
 /**
@@ -152,6 +154,28 @@ class LocalesTest {
             if (tag != "en") assertNotEquals("$tag uses English", english, label)
             assertNotEquals("$tag duplicates Edit", stringIn(tag, R.string.contact_card_edit), label)
         }
+    }
+
+    @Test
+    fun everyLanguageDeclaresAllTranslatableStringKeys() {
+        // Read declarations directly so Android's English fallback cannot mask a missing key.
+        fun keys(tag: String): Set<String> {
+            val suffix = if (tag == "en") "" else "-$tag"
+            return File("src/main/res/values$suffix/strings.xml").reader().use { reader ->
+                val parser = Xml.newPullParser()
+                parser.setInput(reader)
+                buildSet {
+                    while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                        if (parser.eventType == XmlPullParser.START_TAG && parser.name == "string" &&
+                            parser.getAttributeValue(null, "translatable") != "false"
+                        ) add(parser.getAttributeValue(null, "name"))
+                    }
+                }
+            }
+        }
+        val english = keys("en")
+        assertTrue("draft_error" in english)
+        for (tag in supported.filter { it != "en" }) assertEquals(tag, english, keys(tag))
     }
 
     @Test

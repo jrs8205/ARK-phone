@@ -3,6 +3,7 @@ package org.jarsi.arkphone
 import org.jarsi.arkphone.messaging.MessagingNavigator
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     private val dialRequest = mutableStateOf<String?>(null)
     private val messagesRequest = mutableStateOf(false)
+    private val shortcutRequest = mutableStateOf<AppShortcut?>(null)
     private val isDefault = mutableStateOf(false)
     private val hasPermissions = mutableStateOf(false)
     private val unreadMessages = mutableStateOf(0)
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
         } else {
             dialRequest.value = savedInstanceState.getString("pendingNumber")
             messagesRequest.value = savedInstanceState.getBoolean("pendingMessages")
+            shortcutRequest.value = AppShortcut.from(savedInstanceState.getString("pendingShortcut"))
         }
         refreshSetupState()
         lifecycleScope.launch {
@@ -124,6 +127,15 @@ class MainActivity : ComponentActivity() {
                         onRequestedNumberConsumed = { dialRequest.value = null },
                         messagesRequested = messagesRequest.value,
                         onMessagesRequestConsumed = { messagesRequest.value = false },
+                        shortcut = shortcutRequest.value,
+                        onShortcutConsumed = { shortcutRequest.value = null },
+                        onComposeShortcut = {
+                            if (smsRole.isHeld() && checkSelfPermission(Manifest.permission.READ_SMS) ==
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                startActivity(NewMessageActivity.intent(this))
+                            }
+                        },
                         onRequestSmsPermission = {
                             smsPermissionLauncher.launch(Manifest.permission.READ_SMS)
                         },
@@ -148,6 +160,7 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("pendingNumber", dialRequest.value)
         outState.putBoolean("pendingMessages", messagesRequest.value)
+        outState.putString("pendingShortcut", shortcutRequest.value?.action)
     }
 
     override fun onResume() {
@@ -168,12 +181,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readDialIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_DIAL || intent?.action == Intent.ACTION_VIEW) {
-            dialRequest.value = intent.data?.schemeSpecificPart ?: ""
-        }
-        if (opensMessages(intent)) {
-            messagesRequest.value = true
-        }
+        val shortcut = AppShortcut.from(intent?.action)
+        val dial = intent?.action == Intent.ACTION_DIAL || intent?.action == Intent.ACTION_VIEW
+        val messages = opensMessages(intent)
+        if (!dial && !messages && shortcut == null) return
+        // Only the latest navigation request should survive onboarding.
+        dialRequest.value = if (dial) intent.data?.schemeSpecificPart ?: "" else null
+        messagesRequest.value = messages && !dial && shortcut == null
+        shortcutRequest.value = shortcut
     }
 
     private fun refreshSetupState() {

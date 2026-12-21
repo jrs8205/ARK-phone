@@ -81,7 +81,7 @@ class ContactsScreenTest {
                 onRequestPermissions = {},
             )
         }
-        composeRule.onNodeWithContentDescription("Delete digit").performClick()
+        composeRule.onNodeWithContentDescription("Delete last character").performClick()
         assertEquals("m", query)
     }
 

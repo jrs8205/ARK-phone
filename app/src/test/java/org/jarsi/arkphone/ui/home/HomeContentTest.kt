@@ -65,9 +65,9 @@ class HomeContentTest {
                 onQueryChange = { query = it },
             )
         }
-        composeRule.onNodeWithContentDescription("Delete digit").performClick()
+        composeRule.onNodeWithContentDescription("Delete last character").performClick()
         assertEquals("matt", query)
-        composeRule.onNodeWithContentDescription("Delete digit")
+        composeRule.onNodeWithContentDescription("Delete last character")
             .performTouchInput { longClick() }
         assertEquals("", query)
     }

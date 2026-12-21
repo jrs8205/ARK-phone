@@ -52,7 +52,7 @@ class DialpadViewModelTest {
 
     private fun viewModel(
         matchDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcherRule.dispatcher,
-    ) = DialpadViewModel(contacts, speedDial, callLog, DialingRegion { "FI" }, matchDispatcher)
+    ) = DialpadViewModel(contacts, speedDial, callLog, DialingRegion { "FI" }, matchDispatcher, FakeDialpadTelephony())
 
     @Test
     fun starAndHashNumbersAreShownAsTyped() {
@@ -155,7 +155,8 @@ class DialpadViewModelTest {
                 kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() }
         }
         val viewModel =
-            DialpadViewModel(contacts, speedDial, silentLog, DialingRegion { "FI" }, mainDispatcherRule.dispatcher)
+            DialpadViewModel(contacts, speedDial, silentLog, DialingRegion { "FI" }, mainDispatcherRule.dispatcher,
+                FakeDialpadTelephony())
         speedDial.state.value = mapOf(2 to "123")
         viewModel.uiState.test {
             var state = awaitItem()

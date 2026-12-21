@@ -52,6 +52,7 @@ fun HomeScreen(
     // Own instance: sharing the contacts tab's ViewModel would filter the
     // favorites row by whatever search query is active on that tab.
     contactsViewModel: ContactsViewModel = hiltViewModel(key = "home-favorites"),
+    onFocusSearch: (() -> Unit)? = null,
 ) {
     val recentsUiState by recentsViewModel.uiState.collectAsStateWithLifecycle()
     val contactsUiState by contactsViewModel.uiState.collectAsStateWithLifecycle()
@@ -73,6 +74,7 @@ fun HomeScreen(
         onWhatsAppCall = recentsViewModel::onWhatsAppCall,
         onQueryChange = recentsViewModel::onQueryChange,
         onFilterChange = recentsViewModel::onFilterChange,
+        onFocusSearch = onFocusSearch,
     )
 }
 
@@ -89,6 +91,7 @@ fun HomeContent(
     onWhatsAppCall: (CallLogEntry) -> Unit = {},
     onQueryChange: (String) -> Unit = {},
     onFilterChange: (RecentsFilter) -> Unit = {},
+    onFocusSearch: (() -> Unit)? = null,
 ) {
     val favorites = if (contacts.hasPermission) contacts.favorites else emptyList()
     val searching = recentsUiState.query.isNotBlank()
@@ -112,6 +115,7 @@ fun HomeContent(
             query = recentsUiState.query,
             onQueryChange = onQueryChange,
             placeholder = stringResource(R.string.recents_search_hint),
+            onFocusSearch = onFocusSearch,
             onOpenSettings = onOpenSettings,
         )
         if (recentsUiState.hasPermission) {

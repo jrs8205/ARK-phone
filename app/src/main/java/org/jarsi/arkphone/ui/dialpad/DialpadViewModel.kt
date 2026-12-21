@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ class DialpadViewModel @Inject constructor(
     callLogRepository: CallLogRepository,
     private val dialingRegion: DialingRegion,
     @DefaultDispatcher private val matchDispatcher: CoroutineDispatcher,
+    val telephony: DialpadTelephony,
 ) : ViewModel() {
 
     private val callLog = callLogRepository.callLog()
@@ -62,6 +64,15 @@ class DialpadViewModel @Inject constructor(
     val field = TextFieldState()
     val countryIso: String get() = dialingRegion.countryIso()
     private val number = snapshotFlow { field.text.toString() }
+
+    // The field survives tab switches. Consume a change once, including a
+    // refused code, and never interpret a programmatic fill as a keystroke.
+    private var lastChecked = ""
+    internal val userCodes = number.mapNotNull { text ->
+        if (text == lastChecked || text != field.text.toString()) return@mapNotNull null
+        lastChecked = text
+        dialpadCode(text)
+    }
 
     private data class Suggestions(
         val contacts: List<Contact> = emptyList(),
@@ -133,10 +144,13 @@ class DialpadViewModel @Inject constructor(
     }
 
     fun onClear() {
+        lastChecked = ""
         field.clearText()
     }
 
     fun setNumber(value: String) {
-        field.setTextAndPlaceCursorAtEnd(value.filterNot(Char::isDialSeparator))
+        val number = value.filterNot(Char::isDialSeparator)
+        lastChecked = number
+        field.setTextAndPlaceCursorAtEnd(number)
     }
 }

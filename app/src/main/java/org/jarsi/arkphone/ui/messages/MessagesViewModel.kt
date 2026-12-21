@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -95,6 +96,12 @@ class MessagesViewModel @Inject constructor(
     private val roleState = MutableStateFlow(smsRole.isHeld())
     private val query = MutableStateFlow("")
     private val selected = MutableStateFlow<Set<Long>>(emptySet())
+    private val deletionError = MutableStateFlow(false)
+    val deleteFailed: StateFlow<Boolean> = deletionError
+
+    fun dismissDeleteFailure() {
+        deletionError.value = false
+    }
 
     private val access = combine(permissionState, roleState, selected) { hasPermission, roleHeld, sel ->
         Triple(hasPermission, roleHeld, sel)
@@ -177,16 +184,25 @@ class MessagesViewModel @Inject constructor(
         val targets = uiState.value.conversations.filter { it.conversation.threadId in selected.value }
         if (targets.isEmpty()) return
         (outbox?.scope ?: viewModelScope).launch {
+            var failed = false
             targets.forEach { item ->
                 val id = item.conversation.threadId
                 // The conversation screen was never opened, so nothing else
                 // ever cancels a deleted thread's notification. A failed
                 // delete keeps it: the unread messages still exist.
-                val deleted = engine?.delete(item.recipientKey) {
-                    id < 0 || repository.deleteThread(id)
-                } ?: repository.deleteThread(id)
+                val deleted = try {
+                    engine?.delete(item.recipientKey) {
+                        id < 0 || repository.deleteThread(id)
+                    } ?: repository.deleteThread(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+                if (!deleted) failed = true
                 if (deleted && id >= 0) messageNotifier.cancelThread(id)
             }
+            if (failed) deletionError.value = true
             selected.value = emptySet()
             repository.refresh()
         }

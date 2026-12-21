@@ -60,7 +60,7 @@ fun SearchField(
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Backspace,
-                    contentDescription = stringResource(R.string.dialpad_delete),
+                    contentDescription = stringResource(R.string.search_delete_last),
                 )
             }
         },

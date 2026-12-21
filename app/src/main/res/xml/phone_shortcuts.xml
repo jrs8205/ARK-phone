@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_message"
+        android:icon="@drawable/ic_shortcut_new_message"
+        android:shortcutShortLabel="@string/messages_new">
+        <intent
+            android:action="org.jarsi.arkphone.action.NEW_MESSAGE"
+            android:targetPackage="org.jarsi.arkphone"
+            android:targetClass="org.jarsi.arkphone.ShortcutRelayActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="keypad"
+        android:icon="@drawable/ic_shortcut_keypad"
+        android:shortcutShortLabel="@string/tab_keypad">
+        <intent
+            android:action="org.jarsi.arkphone.action.KEYPAD"
+            android:targetPackage="org.jarsi.arkphone"
+            android:targetClass="org.jarsi.arkphone.ShortcutRelayActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="org.jarsi.arkphone.action.SEARCH"
+            android:targetPackage="org.jarsi.arkphone"
+            android:targetClass="org.jarsi.arkphone.ShortcutRelayActivity" />
+    </shortcut>
+</shortcuts>

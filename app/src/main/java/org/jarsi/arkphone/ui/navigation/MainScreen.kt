@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.AppShortcut
 import org.jarsi.arkphone.telecom.CallInfo
 import org.jarsi.arkphone.telecom.CallStatus
 import org.jarsi.arkphone.ui.components.rememberHaptics
@@ -62,6 +63,9 @@ fun MainScreen(
     onRequestSmsPermission: () -> Unit = {},
     onRequestSmsRole: () -> Unit = {},
     unreadMessages: Int = 0,
+    shortcut: AppShortcut? = null,
+    onShortcutConsumed: () -> Unit = {},
+    onComposeShortcut: () -> Unit = {},
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     LaunchedEffect(requestedNumber) {
@@ -72,6 +76,21 @@ fun MainScreen(
         if (messagesRequested) {
             selectedTab = MainTab.MESSAGES
             onMessagesRequestConsumed()
+        }
+    }
+    LaunchedEffect(shortcut) {
+        when (shortcut) {
+            AppShortcut.NEW_MESSAGE -> {
+                selectedTab = MainTab.MESSAGES
+                onShortcutConsumed()
+                onComposeShortcut()
+            }
+            AppShortcut.KEYPAD -> {
+                selectedTab = MainTab.KEYPAD
+                onShortcutConsumed()
+            }
+            AppShortcut.SEARCH -> selectedTab = MainTab.HOME
+            null -> Unit
         }
     }
     BackHandler(enabled = selectedTab != MainTab.HOME) {
@@ -92,7 +111,11 @@ fun MainScreen(
                 DefaultDialerBanner(onRequestDefaultDialer)
             }
             when (selectedTab) {
-                MainTab.HOME -> HomeScreen(onCall = onCall, onRequestPermissions = onRequestPermissions)
+                MainTab.HOME -> HomeScreen(
+                    onCall = onCall,
+                    onRequestPermissions = onRequestPermissions,
+                    onFocusSearch = onShortcutConsumed.takeIf { shortcut == AppShortcut.SEARCH },
+                )
                 MainTab.KEYPAD -> DialpadScreen(
                     onCall = onCall,
                     initialNumber = requestedNumber,

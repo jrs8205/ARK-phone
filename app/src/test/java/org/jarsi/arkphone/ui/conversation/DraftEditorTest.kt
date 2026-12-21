@@ -276,6 +276,22 @@ class DraftEditorTest {
             FakeMmsSender(), FakeSmsRole(true), FakeMessageSharer(), FakeMessageNotifier(), composer)
 
     @Test
+    fun refusedAndThrowingDeletesShowTheSameFailureAndStayOpen() = runTest {
+        val controller = composer(outbox())
+        val expected = org.jarsi.arkphone.R.string.conversation_delete_failed
+        for (throws in listOf(false, true)) {
+            controller.error = null
+            controller.delete({ emptyList() }, {
+                if (throws) throw SecurityException()
+                false
+            }) { fail("A failed delete must leave the conversation open") }
+            advanceUntilIdle()
+            assertEquals(expected, controller.error)
+            assertFalse(controller.draft.busy)
+        }
+    }
+
+    @Test
     fun threadWithoutRecipientsIsDeletedWithoutAReadyEditor() = runTest {
         val repo = FakeMessagesRepository()
         val controller = composer(outbox())

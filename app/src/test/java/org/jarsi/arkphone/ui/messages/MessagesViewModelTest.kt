@@ -270,6 +270,33 @@ class MessagesViewModelTest {
                 state = awaitItem()
             }
             assertEquals(setOf(4L), notifier.cancelledThreads.toSet())
+            assertTrue(viewModel.deleteFailed.value)
+            viewModel.dismissDeleteFailure()
+            assertFalse(viewModel.deleteFailed.value)
+        }
+    }
+
+    @Test
+    fun aThrowingDeleteReportsFailureAndContinuesWithTheNextThread() = runTest {
+        repository.conversationsState.value = listOf(
+            conversation(3, listOf("123")), conversation(4, listOf("456")),
+        )
+        val throwing = object : org.jarsi.arkphone.data.MessagesRepository by repository {
+            override suspend fun deleteThread(threadId: Long): Boolean {
+                if (threadId == 3L) throw SecurityException()
+                return repository.deleteThread(threadId)
+            }
+        }
+        val model = MessagesViewModel(throwing, contacts, permissions, smsRole, notifier)
+        model.uiState.test {
+            skipItems(1)
+            awaitItem()
+            model.onSelectAll()
+            assertTrue(awaitItem().selectionActive)
+            model.onDeleteSelected()
+            assertFalse(awaitItem().selectionActive)
+            assertTrue(model.deleteFailed.value)
+            assertEquals(listOf(4L), notifier.cancelledThreads)
         }
     }
 

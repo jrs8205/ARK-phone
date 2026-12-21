@@ -356,4 +356,11 @@
     <string name="schedule_error">Det gick inte att schemalägga meddelandet. Kontrollera SIM-kort och behörigheter.</string>
     <string name="draft_error">Det gick inte att spara utkastet.</string>
     <string name="schedule_confirm">Schemalägg</string>
+    <string name="dialpad_type_code">Slå koden på knappsatsen för att använda den.</string>
+    <string name="device_information">Enhetsinformation</string>
+    <string name="imei_unavailable">ARK-telefon kan inte läsa alla IMEI-nummer. Se enhetsinformationen i inställningarna.</string>
+    <string name="search_delete_last">Ta bort sista tecknet</string>
+    <string name="conversation_delete_failed">Det gick inte att ta bort konversationen.</string>
+    <string name="shortcut_search">Sök</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>

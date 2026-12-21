@@ -66,6 +66,7 @@
             android:exported="true"
             android:label="@string/launcher_phone"
             android:launchMode="singleTask">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/phone_shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -97,11 +98,19 @@
             android:icon="@mipmap/ic_launcher_messages"
             android:roundIcon="@mipmap/ic_launcher_messages_round"
             android:label="@string/launcher_messages">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/messages_shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <activity
+            android:name=".ShortcutRelayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <activity
             android:name=".ui.settings.SettingsActivity"

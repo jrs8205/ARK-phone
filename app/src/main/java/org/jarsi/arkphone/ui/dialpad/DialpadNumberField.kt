@@ -1,6 +1,5 @@
 package org.jarsi.arkphone.ui.dialpad
 
-import android.view.KeyEvent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.awaitCancellation
@@ -32,6 +30,11 @@ private val phoneInput = InputTransformation {
         val range = changes.getRange(change)
         val inserted = asCharSequence().subSequence(range.min, range.max)
         val filtered = inserted.filter { it.isPhoneCharacter() }
+        if (inserted.isNotEmpty() && filtered.isEmpty()) {
+            // An unsupported hardware key must not erase a selected number.
+            revertAllChanges()
+            return@InputTransformation
+        }
         if (filtered.length != inserted.length) replace(range.min, range.max, filtered)
     }
 }
@@ -43,13 +46,7 @@ internal fun DialpadNumberField(field: TextFieldState, countryIso: String, modif
     InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
         BasicTextField(
             state = field,
-            modifier = modifier.focusRequester(focus).onPreviewKeyEvent { event ->
-                val key = event.nativeKeyEvent
-                // Keep navigation, selection and clipboard shortcuts available.
-                !key.isCtrlPressed && !key.isMetaPressed &&
-                    (key.unicodeChar >= 0x20 || key.keyCode == KeyEvent.KEYCODE_DEL ||
-                        key.keyCode == KeyEvent.KEYCODE_FORWARD_DEL)
-            },
+            modifier = modifier.focusRequester(focus),
             textStyle = MaterialTheme.typography.headlineMedium.copy(
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurface,

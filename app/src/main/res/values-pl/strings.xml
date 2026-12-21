@@ -372,4 +372,11 @@
     <string name="schedule_error">Nie udało się zaplanować wiadomości. Sprawdź kartę SIM i uprawnienia.</string>
     <string name="draft_error">Nie udało się zapisać wersji roboczej.</string>
     <string name="schedule_confirm">Zaplanuj</string>
+    <string name="dialpad_type_code">Aby użyć tego kodu, wpisz go na klawiaturze numerycznej.</string>
+    <string name="device_information">Informacje o urządzeniu</string>
+    <string name="imei_unavailable">ARK-telefon nie może odczytać wszystkich numerów IMEI. Sprawdź informacje o urządzeniu w ustawieniach.</string>
+    <string name="search_delete_last">Usuń ostatni znak</string>
+    <string name="conversation_delete_failed">Nie udało się usunąć rozmowy.</string>
+    <string name="shortcut_search">Szukaj</string>
+    <string name="imei_slot">IMEI %1$d</string>
 </resources>
