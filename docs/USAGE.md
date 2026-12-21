@@ -46,6 +46,10 @@ internet and the in-call screen says so. If it is not (the phone is off, has
 no connection, or has ARK calls switched off), the very same call goes over
 your carrier instead; you do not need to try again.
 
+When a call to a contact would go over ARK, the call button reads **ARK call**
+and the contact's rows carry the ARK mark. ARK calls need the microphone
+permission; without it the mark is not shown and calls go over the carrier.
+
 An incoming ARK call rings like any other call, also on a locked and sleeping
 phone, and appears in the history like any other call.
 
@@ -61,9 +65,16 @@ call over the carrier again. Your code and links are kept.
   clipboard with the paste button.
 - **In a call**: mute, speaker, hold and the keypad are on the call screen.
   The screen turns off when the phone is at your ear.
-- **History**: search, and filter by missed, outgoing, blocked or WhatsApp
-  calls. Repeated calls from one number are grouped; tap a row for details
-  and a callback. WhatsApp calls have a direct WhatsApp callback.
+- **Search**: the search field on the home screen finds contacts and calls by
+  name or number. Tap a contact to open its card, or its handset to call.
+- **History**: filter by missed, outgoing, blocked or WhatsApp calls. Repeated
+  calls from one number are grouped; tap a row for details and a callback.
+- **Call details**: Call, Message and, when WhatsApp can reach the number, a
+  WhatsApp button. Chat buttons open the number in WhatsApp, Signal or
+  Telegram: for a saved contact the apps listed on the contact, for other
+  numbers the apps installed on your phone. The menu adds the number to your
+  contacts, edits the contact or shows its card. A WhatsApp caller shown only
+  by number gets the same actions.
 - **Contacts**: favorites and most-called first, then everyone. Edits open the
   system contact editor and sync to your Google account.
 
@@ -106,6 +117,22 @@ Notifications offer quick reply and mark-as-read. Select several messages to
 delete or share them; text and pictures shared from other apps open a new
 message. Blocked senders never ring or notify.
 
+- **Times**: every message shows its clock time. The conversation list shows
+  the time for today's messages and the date for older ones.
+- **Drafts**: text you type but do not send is kept as a draft. The
+  conversation moves to the top of the list with a **Draft** label, and the
+  text is back in the field when you open it. Pictures are not kept.
+- **Scheduled messages**: in a conversation with one recipient, type the text
+  and tap the clock next to Send (or long-press Send), then pick the day and
+  time. The message waits at the end of the conversation with its send time;
+  tap it to send it now, edit it or cancel it. The first time, the app asks
+  for the system permission **Alarms & reminders**. If the phone was off at
+  the send time, the message goes out when the phone is on again, unless it
+  is more than an hour late: then it is not sent, and a notification lets you
+  send or edit it. Group and picture messages cannot be scheduled.
+- **Contact actions**: the conversation menu adds the number to your
+  contacts, edits the contact or shows its card.
+
 ## Dual SIM
 
 **Settings → SIM for calls** chooses the SIM ARK-phone calls with; each call
@@ -140,6 +167,15 @@ ARK-phone alone in the system's app language settings.
 
 ## Troubleshooting
 
+- **Google Play Protect warns that the app may be harmful.** Play Protect
+  checks every app file it has not seen before, and it currently flags new
+  ARK-phone files, even a rebuild of an earlier version that itself installs
+  without a warning. ARK-phone contains no malware and no tracking: the source
+  code is in this repository, and every release links the VirusTotal scan of
+  its file. To install, choose **More details → Install anyway**.
+- **No Signal or Telegram button for a saved contact.** The button comes from
+  the entry that app adds to the contact. Allow contacts access in Signal or
+  Telegram and let it sync.
 - **A call to a linked friend went over the carrier.** The friend's phone was
   not reachable within a few seconds: it was off, had no internet, had ARK
   calls switched off, or had not allowed the microphone. The call still went

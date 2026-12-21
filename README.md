@@ -49,6 +49,9 @@ Step-by-step instructions are in the [user guide](docs/USAGE.md#ark-internet-cal
 - Recent calls with search, filters (missed, outgoing, blocked, WhatsApp) and
   grouping of repeated calls; WhatsApp calls in the history with a direct
   WhatsApp callback
+- Home search that finds contacts and calls
+- Call details with chat buttons for WhatsApp, Signal and Telegram, and menus
+  to add, edit or show the contact
 - Contacts with favorites, most-called, search and a full contact card
 - Spoken caller announcement and caller photo, also on the lock screen
 - Dual SIM: default SIM for calls, SIM shown per call, SIM info page
@@ -64,7 +67,9 @@ Step-by-step instructions are in the [user guide](docs/USAGE.md#ark-internet-cal
 ### Messages
 
 - Default SMS app: SMS and picture messages (MMS), including groups
-- Search, unread indicators, delivery status, tappable links and numbers
+- Search, unread indicators, message times, delivery status, tappable links
+  and numbers
+- Drafts for unsent text, and scheduled text messages
 - Notifications with quick reply and mark-as-read; blocked senders stay silent
 - Multi-select delete and share; share text and pictures from other apps
   straight into ARK-phone
@@ -106,6 +111,12 @@ phones. Everything else — ARK calls, blocking rules, backups, troubleshooting
 Google's Android Developer Console, so the app keeps installing as usual under
 Google's new [sideloading
 rules](https://developer.android.com/developer-verification).
+
+**Play Protect warning.** Google Play Protect may warn that a new version "may
+be harmful": it currently flags every ARK-phone file it has not seen before.
+ARK-phone contains no malware and no tracking. The source code is here, and
+each release links the VirusTotal scan of its file. To install, choose **More
+details → Install anyway**; more in the [user guide](docs/USAGE.md#troubleshooting).
 
 ## Development
 
