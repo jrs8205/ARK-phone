@@ -400,6 +400,14 @@ class FakeVoipAccountGateway : org.jarsi.arkphone.voip.VoipAccountGateway {
 
 class FakeVoipCallGateway(var accept: Boolean = true) :
     org.jarsi.arkphone.voip.VoipCallGateway {
+    var microphoneGranted = true
+    var permissionChecks = 0
+        private set
+    override fun canStartCall(): Boolean {
+        permissionChecks++
+        return microphoneGranted
+    }
+
     val started = mutableListOf<org.jarsi.arkphone.voip.ArkLink>()
     var lastFallback: (() -> Unit)? = null
     var throwOnStart = false
@@ -410,6 +418,6 @@ class FakeVoipCallGateway(var accept: Boolean = true) :
         if (throwOnStart) throw IllegalStateException("engine down")
         started += link
         lastFallback = onFallbackToCarrier
-        return accept
+        return accept && microphoneGranted
     }
 }

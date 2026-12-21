@@ -35,6 +35,9 @@ interface VoipAccountGateway {
  * peer answers.
  */
 interface VoipCallGateway {
+    /** Whether microphone access allows an outgoing attempt. [startCall] checks again at admission. */
+    fun canStartCall(): Boolean
+
     fun startCall(link: ArkLink, onFallbackToCarrier: () -> Unit): Boolean
 }
 

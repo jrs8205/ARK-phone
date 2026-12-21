@@ -134,6 +134,14 @@ class LocalesTest {
     }
 
     @Test
+    fun arkCallDescriptionContainsTheVisibleLabelInEveryLanguage() {
+        val missing = supported.filterNot { tag ->
+            stringIn(tag, R.string.ark_call_description).contains(stringIn(tag, R.string.incall_ark_call))
+        }
+        assertTrue("ARK call label missing in $missing", missing.isEmpty())
+    }
+
+    @Test
     fun showContactHasItsOwnLabelInEveryLanguage() {
         val english = stringIn("en", R.string.show_contact)
         assertEquals("Show contact", english)

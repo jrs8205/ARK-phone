@@ -303,7 +303,7 @@
     <string name="ark_link_storage_failed">Could not save the link. Try again.</string>
     <string name="ark_link_confirm">Link %1$s</string>
     <string name="incall_ark_call">ARK call</string>
-    <string name="ark_call_description">ARK internet call. Falls back to a normal call if unavailable.</string>
+    <string name="ark_call_description">ARK call over the internet. If the connection fails, your phone places a regular call.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Incoming ARK calls</string>
     <string name="settings_backup_title">Backup</string>

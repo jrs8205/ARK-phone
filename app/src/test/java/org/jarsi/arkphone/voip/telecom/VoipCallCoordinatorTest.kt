@@ -619,8 +619,12 @@ class VoipCallCoordinatorTest {
 
     @Test
     fun withoutMicPermissionTheCarrierPlacesTheCall() = runTest {
+        var granted = true
         val coordinator =
-            coordinator(backgroundScope, FakeReach(reachable = true), hasMic = { false })
+            coordinator(backgroundScope, FakeReach(reachable = true), hasMic = { granted })
+        assertTrue(coordinator.canStartCall())
+        granted = false
+        assertFalse(coordinator.canStartCall())
         assertFalse(coordinator.startCall(link) { })
         assertTrue(session.calls.isEmpty())
         assertTrue(telecom.added.isEmpty())

@@ -132,6 +132,31 @@ class CallRouterTest {
     }
 
     @Test
+    fun missingMicrophonePermissionSelectsTheCarrierWithoutAttemptingArk() = runTest {
+        givenLink()
+        gateway.microphoneGranted = false
+        val router = router(scope = backgroundScope)
+        val number = "044 555 2841"
+        assertEquals(null, router.currentRoutes.arkLinkFor(number))
+        assertEquals(null, router.routes.first().arkLinkFor(number))
+        assertTrue(router.placeCall(number))
+        assertTrue(gateway.started.isEmpty())
+        assertEquals(number, placed.single().first.schemeSpecificPart)
+    }
+
+    @Test
+    fun aTapRechecksTheMicrophoneAfterAnArkRouteWasShown() = runTest {
+        givenLink()
+        val router = router(scope = backgroundScope)
+        val number = "044 555 2841"
+        assertEquals("ARK-BBBB-BBBB", router.currentRoutes.arkLinkFor(number)?.code)
+        gateway.microphoneGranted = false
+        assertTrue(router.placeCall(number))
+        assertTrue(gateway.started.isEmpty())
+        assertEquals(number, placed.single().first.schemeSpecificPart)
+    }
+
+    @Test
     fun theGatewaysFallbackPlacesTheCarrierCall() = runTest {
         givenLink()
         val router = router(scope = backgroundScope)

@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jarsi.arkphone.telecom.CallRouter
 import org.jarsi.arkphone.telecom.CallRoutes
@@ -88,11 +89,14 @@ internal val ArkDarkColorScheme = darkColorScheme(
 
 internal val LocalCallRoutes = compositionLocalOf<CallRoutes?> { null }
 
-/** Collect the two warm caches once per calling activity, including after a return from Settings. */
+/** Restart the cold route flow even after a pause without a stop, so the mic grant is read again. */
 @Composable
 internal fun ArkPhoneTheme(callRouter: CallRouter, content: @Composable () -> Unit) {
     val initial = remember(callRouter) { callRouter.currentRoutes }
-    val routes by callRouter.routes.collectAsStateWithLifecycle(initialValue = initial)
+    val routes by callRouter.routes.collectAsStateWithLifecycle(
+        initialValue = initial,
+        minActiveState = Lifecycle.State.RESUMED,
+    )
     CompositionLocalProvider(LocalCallRoutes provides routes) { ArkPhoneTheme(content) }
 }
 

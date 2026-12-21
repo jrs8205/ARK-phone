@@ -16,12 +16,16 @@ import javax.inject.Singleton
 internal class CallRoutes(
     private val links: Map<String, ArkLink>,
     private val emergencyNumbers: EmergencyNumbers,
+    gateway: VoipCallGateway?,
 ) {
+    // At most one permission check per snapshot, and none for unlinked numbers.
+    private val canStart by lazy { runCatching { gateway?.canStartCall() == true }.getOrDefault(false) }
+
     fun arkLinkFor(number: String): ArkLink? {
         if (links.isEmpty() || number.isBlank() || number.any { it == '*' || it == '#' }) return null
         // Check the map before asking telephony, so ordinary rows never need a platform call.
         val link = links.linkFor(number) ?: return null
-        return link.takeUnless { emergencyNumbers.isEmergency(number) }
+        return link.takeIf { canStart && !emergencyNumbers.isEmergency(number) }
     }
 }
 
@@ -41,7 +45,7 @@ class CallRouter @Inject constructor(
     private val emergencyNumbers: EmergencyNumbers,
 ) {
     private fun routesFor(enabled: Boolean, links: Map<String, ArkLink>) =
-        CallRoutes(if (enabled && voipCallGateway.isPresent) links else emptyMap(), emergencyNumbers)
+        CallRoutes(if (enabled) links else emptyMap(), emergencyNumbers, voipCallGateway.orElse(null))
 
     internal val currentRoutes: CallRoutes
         get() = routesFor(settingsCache.ready && settingsCache.current.arkInternetCallsEnabled, linkCache.current)

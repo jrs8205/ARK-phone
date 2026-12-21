@@ -1,6 +1,7 @@
 package org.jarsi.arkphone.ui
 
 import android.Manifest
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -9,12 +10,13 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.Optional
 import kotlinx.coroutines.CoroutineScope
@@ -60,7 +62,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h900dp")
 class CallRouteUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings = FakeSettingsRepository()
     private val links = FakeArkLinkRepository()
@@ -73,12 +75,16 @@ class CallRouteUiTest {
 
     private fun link(target: String) = ArkLink(arkLinkKey(target), target, "ARK-BBBB-BBBB", "Alice", "pk", 1L)
 
-    private fun show(withGateway: Boolean = true, content: @Composable (CallRouter) -> Unit) {
+    private fun show(
+        withGateway: Boolean = true,
+        onCarrierCall: (String) -> Unit = { error("Unexpected carrier call") },
+        content: @Composable (CallRouter) -> Unit,
+    ) {
         val cache = SettingsCache(settings, scope)
         val caller = PhoneCaller(
             FakePermissionChecker().apply { grant(Manifest.permission.CALL_PHONE) },
             FakeSimAccountRepository(), cache,
-        ) { _, _ -> error("Unexpected carrier call") }
+        ) { uri, _ -> onCarrierCall(uri.schemeSpecificPart) }
         val router = CallRouter(caller, cache, ArkLinkCache(links, scope),
             if (withGateway) Optional.of(gateway) else Optional.empty(), { it == "112" })
         compose.setContent { ArkPhoneTheme(router) { content(router) } }
@@ -86,7 +92,7 @@ class CallRouteUiTest {
 
     private fun assertArkButton() {
         compose.onNode(hasText("ARK call") and hasContentDescription(
-            "ARK internet call. Falls back to a normal call if unavailable.",
+            "ARK call over the internet. If the connection fails, your phone places a regular call.",
         )).assertIsDisplayed()
     }
 
@@ -111,6 +117,60 @@ class CallRouteUiTest {
             compose.runOnIdle { target.value = invalid }
             compose.onNodeWithText("Call").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun linkedDetailWithoutMicrophonePermissionShowsCallAndDialsTheCarrier() {
+        val carrierCalls = mutableListOf<String>()
+        links.state.value = listOf(link(number))
+        gateway.microphoneGranted = false
+        show(onCarrierCall = { carrierCalls += it }) { router ->
+            CallDetailContent(CallDetailUiState(number = number, loading = false),
+                {}, { router.placeCall(number) }, {}, {}, {}, {}, {})
+        }
+        compose.onNodeWithText("ARK call").assertDoesNotExist()
+        compose.onNodeWithText("Call").assertIsDisplayed().performClick()
+        assertEquals(listOf(number), carrierCalls)
+        assertTrue(gateway.started.isEmpty())
+    }
+
+    private fun changeMicrophoneWhilePaused(granted: Boolean) {
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.STARTED)
+        gateway.microphoneGranted = granted
+        scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    @Test
+    fun cardRechecksMicrophoneOnResumeWithoutALinkOrSettingsChange() {
+        links.state.value = listOf(link(number))
+        gateway.microphoneGranted = false
+        show {
+            val details = ContactDetails(1, "Alice", null, false, phones = listOf(LabeledField(number, null)))
+            ContactCardContent(ContactCardUiState(loading = false, details = details), {})
+        }
+        compose.onNodeWithText("Call").assertIsDisplayed()
+        changeMicrophoneWhilePaused(granted = true)
+        assertArkButton()
+        changeMicrophoneWhilePaused(granted = false)
+        compose.onNodeWithText("Call").assertIsDisplayed()
+    }
+
+    @Test
+    fun rowsShareOneMicrophoneCheckOnResume() {
+        links.state.value = listOf(link(number))
+        show {
+            ContactsContent(ContactsUiState(loading = false, favorites = listOf(contact),
+                frequent = listOf(contact), others = listOf(contact)), {}, {}, {})
+        }
+        compose.onAllNodesWithContentDescription("ARK call").assertCountEquals(3)
+        val checks = gateway.permissionChecks
+        changeMicrophoneWhilePaused(granted = false)
+        compose.onAllNodesWithContentDescription("Call").assertCountEquals(3)
+        assertEquals(checks + 1, gateway.permissionChecks)
+        changeMicrophoneWhilePaused(granted = true)
+        compose.onAllNodesWithContentDescription("ARK call").assertCountEquals(3)
+        assertEquals(checks + 2, gateway.permissionChecks)
     }
 
     @Test

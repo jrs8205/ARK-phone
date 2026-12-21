@@ -168,6 +168,8 @@ class VoipCallCoordinator(
     /** Each call gets a child scope so a dead session cannot keep collecting. */
     private fun newSessionScope() = CoroutineScope(scope.coroutineContext + Job())
 
+    override fun canStartCall(): Boolean = hasMicPermission()
+
     override fun startCall(link: ArkLink, onFallbackToCarrier: () -> Unit): Boolean {
         Log.i(TAG, "ARK startCall to=${link.code} active=${active != null}")
         if (active != null) return false
@@ -178,7 +180,7 @@ class VoipCallCoordinator(
         // Without the mic there is no usable internet call to offer; WebRTC
         // would open a silent track and Android 14+ kills the mic-typed
         // foreground service outright.
-        if (!hasMicPermission()) {
+        if (!canStartCall()) {
             Log.i(TAG, "ARK startCall refused: no mic permission")
             return false
         }
