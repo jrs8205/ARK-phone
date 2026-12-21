@@ -9,8 +9,11 @@ import kotlinx.coroutines.test.runTest
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.WhatsAppCallRecord
+import org.jarsi.arkphone.testing.FakeCallLogRepository
+import org.jarsi.arkphone.util.sameCaller
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -78,6 +81,39 @@ class RoomWhatsAppCallLogRepositoryTest {
         val entry = repository.calls().first().single()
         assertEquals("", entry.number)
         assertEquals("Matti Meikäläinen", entry.displayName)
+    }
+
+    @Test
+    fun oldNumericNamesAreReadableAndCountAsRepeatCallsWithoutRewritingStorage() = runTest {
+        val name = "\u200e+358 40 1960771\u200f"
+        repository.record(record(name, null).copy(sourcePackage = "com.whatsapp.w4b"))
+        val combined = CombinedCallLogRepository(FakeCallLogRepository(), repository)
+        val entry = combined.callLog().first().single()
+        assertEquals("+358 40 1960771", entry.number)
+        assertEquals(null, entry.displayName)
+        assertEquals("com.whatsapp.w4b", entry.whatsAppPackage)
+        assertTrue(sameCaller(combined.callsSince(1_000).single().number, "0401960771"))
+        assertTrue(combined.callsSince(1_001).isEmpty())
+        val raw = db.whatsAppCallDao().callsOnce().single()
+        assertEquals(name, raw.callerName)
+        assertEquals(null, raw.callerNumber)
+        assertEquals(-raw.id, entry.id)
+    }
+
+    @Test
+    fun deletionUsesTheSameIdentityAsReadingAndHonorsAnExistingNumber() = runTest {
+        val name = "+358 40 1960771"
+        repository.record(record(name, null))
+        repository.record(record("\u2066$name\u2069", ""))
+        repository.record(record(name, "0501112223"))
+        repository.record(record("12-34-5", null))
+        repository.deleteCallsForName(name)
+        assertEquals(4, repository.calls().first().size)
+        repository.deleteCallsFor("0401960771")
+        val remaining = repository.calls().first().associate { it.displayName to it.number }
+        assertEquals(mapOf(name to "0501112223", "12-34-5" to ""), remaining)
+        repository.deleteCallsForName("12-34-5")
+        assertEquals("0501112223", repository.calls().first().single().number)
     }
 
     @Test

@@ -3,6 +3,8 @@ package org.jarsi.arkphone.ui.detail
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,7 +69,7 @@ import org.jarsi.arkphone.telecom.installedChatLinks
 import org.jarsi.arkphone.ui.components.ChatApps
 import org.jarsi.arkphone.ui.components.ConnectedApps
 import org.jarsi.arkphone.ui.components.ContactAvatar
-import org.jarsi.arkphone.ui.components.ContactMenuItem
+import org.jarsi.arkphone.ui.components.ContactMenuItems
 import org.jarsi.arkphone.ui.components.RowCard
 import org.jarsi.arkphone.ui.components.contactActionIntent
 import org.jarsi.arkphone.ui.components.openAppAction
@@ -118,7 +120,7 @@ fun CallDetailScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CallDetailContent(
     uiState: CallDetailUiState,
@@ -166,7 +168,7 @@ fun CallDetailContent(
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (!uiState.contactPending) {
-                            ContactMenuItem(uiState.number, uiState.contact?.contactId, uiState.contact?.lookupKey) {
+                            ContactMenuItems(uiState.number, uiState.contact?.contactId, uiState.contact?.lookupKey) {
                                 menuOpen = false
                             }
                         }
@@ -255,9 +257,10 @@ fun CallDetailContent(
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(vertical = 16.dp),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             ) {
                 if (uiState.hasNumber) {
                     Button(
@@ -270,6 +273,7 @@ fun CallDetailContent(
                         Icon(Icons.Filled.Call, contentDescription = null)
                         Text(
                             stringResource(R.string.dialpad_call),
+                            maxLines = 1,
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
@@ -282,12 +286,13 @@ fun CallDetailContent(
                         Icon(Icons.Outlined.Message, contentDescription = null)
                         Text(
                             stringResource(R.string.detail_message),
+                            maxLines = 1,
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
                 if (uiState.hasWhatsAppCalls) {
-                    IconButton(
+                    OutlinedButton(
                         onClick = {
                             haptics.confirm()
                             onWhatsAppCall()
@@ -297,6 +302,11 @@ fun CallDetailContent(
                             painterResource(R.drawable.ic_whatsapp),
                             contentDescription = stringResource(R.string.call_whatsapp),
                             tint = Color.Unspecified,
+                        )
+                        Text(
+                            stringResource(R.string.call_source_whatsapp),
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }

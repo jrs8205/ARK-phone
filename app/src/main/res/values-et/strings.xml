@@ -29,6 +29,7 @@
     <string name="contacts_all">Kõik kontaktid</string>
     <string name="contacts_frequent">Sagedased kontaktid</string>
     <string name="contacts_add">Lisa kontakt</string>
+    <string name="show_contact">Näita kontakti</string>
     <string name="contact_card_edit">Muuda kontakti</string>
     <string name="number_copied">Number kopeeritud</string>
     <string name="dialpad_long_press_voicemail">Helista kõneposti</string>

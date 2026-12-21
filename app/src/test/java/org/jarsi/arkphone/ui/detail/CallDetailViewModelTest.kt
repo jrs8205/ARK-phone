@@ -99,6 +99,31 @@ class CallDetailViewModelTest {
     }
 
     @Test
+    fun theSameNumberSharesHistoryAndStatisticsAcrossSources() = runTest {
+        val log = FakeCallLogRepository().apply {
+            entries.value = listOf(
+                whatsAppEntry(-3, "+358 40 1960771", null).copy(type = CallType.MISSED, durationSeconds = 0),
+                entry(2, "0401960771"),
+                entry(1, "0409999999"),
+            )
+        }
+        val model = CallDetailViewModel(
+            log, FakeContactsRepository(), FakeBlockedNumbersRepository(),
+            FakeWhatsAppCallLogRepository(), FakeSimAccountRepository(),
+        )
+        model.setNumber("+358 40 1960771")
+        model.uiState.test {
+            var state = awaitItem()
+            while (state.loading) state = awaitItem()
+            assertEquals(listOf(-3L, 2L), state.entries.map { it.id })
+            assertEquals(2, state.stats.total)
+            assertEquals(1, state.stats.missed)
+            assertEquals(10L, state.stats.totalDurationSeconds)
+            assertTrue(state.hasWhatsAppCalls)
+        }
+    }
+
+    @Test
     fun filtersEntriesByNumberEquivalence() = runTest {
         val callLog = FakeCallLogRepository().apply {
             entries.value = listOf(

@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.Person
 import android.os.Build
 import androidx.core.os.BundleCompat
+import org.jarsi.arkphone.util.findWhatsAppNumber
+import org.jarsi.arkphone.util.trimWhatsAppMarks
+import org.jarsi.arkphone.util.whatsAppNumberFromName
 
 internal data class WhatsAppCall(
     val callerName: String?,
@@ -23,7 +26,6 @@ private const val CALL_TYPE_ONGOING = 2
 /** Multi-account WhatsApp titles the ringing notification with the receiving
  *  account as "[ +358 45 ... ]" — the caller is only on the text line. */
 private val ACCOUNT_TITLE = Regex("""^\[.*]$""")
-private val PHONE_NUMBER = Regex("""\+?\d[\d\s()\-]{5,}\d""")
 private val CALLER_SEPARATORS = listOf(" henkilöltä ", " from ")
 
 /**
@@ -64,12 +66,14 @@ internal fun whatsAppCaller(notification: Notification): WhatsAppCall {
     } else {
         null
     }
-    val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-        ?.trim()?.takeIf { it.isNotBlank() }
-    val name = personName?.takeIf { it.isNotBlank() }
-        ?: title?.takeUnless { ACCOUNT_TITLE.matches(it) }
+    val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+    val name = personName?.takeIf { it.trimWhatsAppMarks().isNotEmpty() }
+        ?: title?.takeIf {
+            val value = it.trimWhatsAppMarks()
+            value.isNotEmpty() && !ACCOUNT_TITLE.matches(value)
+        }
     val caller = when {
-        name != null -> WhatsAppCall(callerName = name)
+        name != null -> callerFromName(name)
         text != null -> callerFromText(text)
         else -> WhatsAppCall(callerName = null)
     }
@@ -90,6 +94,10 @@ internal fun whatsAppIncomingCall(
     return whatsAppCaller(notification)
 }
 
+private fun callerFromName(name: String): WhatsAppCall =
+    whatsAppNumberFromName(name)?.let { WhatsAppCall(callerName = null, callerNumber = it) }
+        ?: WhatsAppCall(callerName = name)
+
 /** "Äänipuhelu henkilöltä X" / "Incoming voice call from X" → X, split into
  *  a name or a number so the announcer can resolve numbers against contacts. */
 private fun callerFromText(text: String): WhatsAppCall {
@@ -98,11 +106,7 @@ private fun callerFromText(text: String): WhatsAppCall {
         if (index < 0) continue
         val caller = text.substring(index + separator.length).trim().trimEnd('.')
         if (caller.isEmpty()) continue
-        return if (PHONE_NUMBER.matches(caller)) {
-            WhatsAppCall(callerName = null, callerNumber = caller)
-        } else {
-            WhatsAppCall(callerName = caller)
-        }
+        return callerFromName(caller)
     }
-    return WhatsAppCall(callerName = null, callerNumber = PHONE_NUMBER.find(text)?.value)
+    return WhatsAppCall(callerName = null, callerNumber = findWhatsAppNumber(text))
 }

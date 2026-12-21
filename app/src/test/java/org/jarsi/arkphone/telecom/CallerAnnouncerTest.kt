@@ -1,6 +1,7 @@
 package org.jarsi.arkphone.telecom
 
 import android.app.Application
+import android.app.Notification
 import android.content.Intent
 import android.os.Looper
 import android.os.PowerManager
@@ -244,6 +245,23 @@ class CallerAnnouncerTest {
         runCurrent()
         assertEquals(listOf("Unknown caller is calling on WhatsApp"), speech.spoken)
         announcer.onWhatsAppRingingStopped("wa-key-1")
+    }
+
+    @Test
+    fun numericWhatsAppTitlesAreAnnouncedByContactOrByNumber() = runTest {
+        val speech = FakeSpeechEngine()
+        val contacts = FakeContactsRepository().apply {
+            matchesByNumber["+358 40 1960771"] = ContactMatch("Bob", null)
+        }
+        val announcer = announcer(speech, contacts = contacts, announceWhatsApp = true)
+        for (number in listOf("+358 40 1960771", "0401234567")) {
+            val caller = whatsAppCaller(Notification.Builder(context, "test")
+                .setContentTitle("\u2066$number\u2069").build())
+            announcer.onWhatsAppRinging(number, caller.callerName, caller.callerNumber)
+            runCurrent()
+            announcer.onWhatsAppRingingStopped(number)
+        }
+        assertEquals(listOf("Bob is calling on WhatsApp", "0401234567 is calling on WhatsApp"), speech.spoken)
     }
 
     @Test

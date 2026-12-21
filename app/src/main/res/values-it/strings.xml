@@ -29,6 +29,7 @@
     <string name="contacts_all">Tutti i contatti</string>
     <string name="contacts_frequent">Contatti frequenti</string>
     <string name="contacts_add">Aggiungi contatto</string>
+    <string name="show_contact">Mostra contatto</string>
     <string name="contact_card_edit">Modifica contatto</string>
     <string name="number_copied">Numero copiato</string>
     <string name="dialpad_long_press_voicemail">Chiama la segreteria</string>

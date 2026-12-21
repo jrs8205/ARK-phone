@@ -29,6 +29,7 @@
     <string name="contacts_all">Все контакты</string>
     <string name="contacts_frequent">Частые контакты</string>
     <string name="contacts_add">Добавить контакт</string>
+    <string name="show_contact">Показать контакт</string>
     <string name="contact_card_edit">Изменить контакт</string>
     <string name="number_copied">Номер скопирован</string>
     <string name="dialpad_long_press_voicemail">Позвонить на голосовую почту</string>

@@ -121,6 +121,19 @@ class LocalesTest {
     }
 
     @Test
+    fun showContactHasItsOwnLabelInEveryLanguage() {
+        val english = stringIn("en", R.string.show_contact)
+        assertEquals("Show contact", english)
+        assertEquals("Näytä yhteystieto", stringIn("fi", R.string.show_contact))
+        for (tag in supported) {
+            val label = stringIn(tag, R.string.show_contact)
+            assertTrue("$tag missing Show contact", label.isNotBlank())
+            if (tag != "en") assertNotEquals("$tag uses English", english, label)
+            assertNotEquals("$tag duplicates Edit", stringIn(tag, R.string.contact_card_edit), label)
+        }
+    }
+
+    @Test
     fun draftAndSchedulingLabelsAreLocalized() {
         val labels = listOf(
             R.string.draft_label,

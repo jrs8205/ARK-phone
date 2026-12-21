@@ -29,6 +29,7 @@
     <string name="contacts_all">Alla kontakter</string>
     <string name="contacts_frequent">Ofta kontaktade</string>
     <string name="contacts_add">Lägg till kontakt</string>
+    <string name="show_contact">Visa kontakt</string>
     <string name="contact_card_edit">Redigera kontakt</string>
     <string name="number_copied">Numret kopierades</string>
     <string name="dialpad_long_press_voicemail">Ring röstbrevlådan</string>

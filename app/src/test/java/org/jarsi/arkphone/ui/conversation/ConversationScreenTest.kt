@@ -11,7 +11,9 @@ import android.provider.ContactsContract.Contacts
 import android.text.format.DateFormat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -23,12 +25,15 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import kotlinx.coroutines.*
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.jarsi.arkphone.data.ArkPhoneDatabase
 import org.jarsi.arkphone.data.MessageOutbox
 import org.jarsi.arkphone.messaging.AndroidScheduleDevice
+import org.jarsi.arkphone.messaging.ScheduleDevice
 import org.jarsi.arkphone.messaging.ScheduleEngine
 import org.jarsi.arkphone.messaging.SmsSender
 import org.jarsi.arkphone.testing.*
+import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -45,6 +50,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.Date
@@ -59,6 +66,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -279,6 +287,8 @@ class ConversationScreenTest {
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Copy number").assertIsDisplayed()
         composeRule.onNodeWithText("Add to contacts").assertIsDisplayed()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
     }
 
     @Test
@@ -287,6 +297,8 @@ class ConversationScreenTest {
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Copy number").assertDoesNotExist()
         composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
     }
 
     @Test
@@ -542,6 +554,7 @@ class ConversationScreenTest {
         setContent(listOf(message(1, 1000)), address = "Bank123")
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
         composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
     }
 
@@ -579,6 +592,33 @@ class ConversationScreenTest {
         composeRule.onNodeWithTag("bubble_in").assertTextContains(time)
             .performCustomAccessibilityActionWithLabel("Open picture 1")
         composeRule.onNodeWithTag("mms_image_viewer").assertExists()
+    }
+
+    @Test
+    fun savedRecipientOpensTheLocalCardFromAboveEdit() {
+        setContent(listOf(message(1, 1000)), contactId = 51)
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        val show = composeRule.onNodeWithText("Show contact").assertIsDisplayed()
+        val edit = composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
+        assertTrue(show.fetchSemanticsNode().boundsInRoot.bottom <= edit.fetchSemanticsNode().boundsInRoot.top)
+        show.performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(ContactCardActivity::class.java.name, intent.component?.className)
+        assertEquals(51L, intent.getLongExtra("org.jarsi.arkphone.extra.CONTACT_ID", -1))
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
+    }
+
+    @Test
+    fun pendingRecipientLookupDoesNotExposeAStaleCard() {
+        composeRule.setContent {
+            ConversationContent(
+                ConversationUiState(loading = false, address = "0401234567", contactId = 9, contactPending = true),
+                {}, {}, {}, {}, {},
+            )
+        }
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
     }
 
     @Test
@@ -623,6 +663,161 @@ class ConversationScreenTest {
     }
 
     @Test
+    fun scheduleClockRequiresTextAndDisappearsWithAnImage() = withScheduleScreen { model ->
+        val clock = composeRule.onNodeWithContentDescription("Schedule message")
+        val field = composeRule.onNodeWithTag("composer_input")
+        clock.assertDoesNotExist()
+        field.performTextInput("   ")
+        clock.assertDoesNotExist()
+        field.performTextInput("later")
+        clock.assertIsDisplayed().assertIsEnabled()
+        composeRule.runOnUiThread { model.onAttachImage(android.net.Uri.parse("content://test/image")) }
+        composeRule.onNodeWithTag("attachment_remove").assertIsDisplayed()
+        clock.assertDoesNotExist()
+        composeRule.onNodeWithTag("attachment_remove").performClick()
+        clock.assertIsDisplayed().performClick()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        composeRule.onNodeWithText(app.getString(org.jarsi.arkphone.R.string.schedule_access)).assertExists()
+        field.assertTextContains("   later")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp")
+    fun clockSitsBetweenInputAndSendAndExplainsItselfOnLongPress() = withScheduleScreen {
+        val field = composeRule.onNodeWithTag("composer_input")
+        field.performTextInput("later")
+        val clock = composeRule.onNodeWithContentDescription("Schedule message")
+        val input = field.fetchSemanticsNode().boundsInRoot
+        val schedule = clock.fetchSemanticsNode().boundsInRoot
+        val send = composeRule.onNodeWithTag("composer_send").fetchSemanticsNode().boundsInRoot
+        assertTrue(input.right <= schedule.left && schedule.right <= send.left)
+        assertEquals(input.bottom, schedule.bottom, 1f)
+        assertEquals(schedule.bottom, send.bottom, 1f)
+        clock.performTouchInput { longClick() }
+        composeRule.onNodeWithText("Schedule message").assertIsDisplayed()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        composeRule.onNodeWithText(app.getString(org.jarsi.arkphone.R.string.schedule_access)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aGroupWithTextStillOnlyOffersImmediateSend() =
+        withScheduleScreen(listOf("0401234567", "0501112223")) {
+            composeRule.onNodeWithTag("composer_input").performTextInput("group")
+            composeRule.onNodeWithTag("composer_send").assertIsEnabled()
+            composeRule.onNodeWithContentDescription("Schedule message").assertDoesNotExist()
+        }
+
+    @Test
+    fun aSenderIdIsNotASchedulingTarget() = withScheduleScreen(listOf("INFO123")) {
+        composeRule.onNodeWithTag("composer_input").performTextInput("hello")
+        composeRule.onNodeWithContentDescription("Schedule message").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFallbackMessageAddressDoesNotConfirmTheThreadRecipient() = withScheduleScreen(emptyList()) { model ->
+        assertEquals("+358441234567", model.uiState.value.address)
+        composeRule.onNodeWithTag("composer_input").assertIsNotEnabled()
+        composeRule.onNodeWithContentDescription("Schedule message").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h800dp")
+    fun veryNarrowWindowsCanGiveTheEditorAWholeLine() = withScheduleScreen(fontScale = 2f) {
+        val field = composeRule.onNodeWithTag("composer_input")
+        field.performTextInput("hello")
+        val input = field.fetchSemanticsNode().boundsInRoot
+        assertTrue(input.width >= with(composeRule.density) { 144.dp.toPx() } - 1)
+        val attach = composeRule.onNodeWithTag("composer_attach").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val clock = composeRule.onNodeWithContentDescription("Schedule message").assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val send = composeRule.onNodeWithTag("composer_send").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(input.bottom <= attach.top && attach.right <= clock.left && clock.right <= send.left)
+    }
+
+    @Test
+    @Config(qualifiers = "w280dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowComposerKeepsReadableInputAndBothActionsAtDoubleFontSize() =
+        withScheduleScreen(fontScale = 2f, exact = true) {
+            val field = composeRule.onNodeWithTag("composer_input")
+            field.performClick().performTextInput("message")
+            field.assertIsFocused()
+            val clock = composeRule.onNodeWithContentDescription("Schedule message").assertIsDisplayed()
+            val send = composeRule.onNodeWithTag("composer_send").assertIsDisplayed()
+            val screen = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+            val input = field.fetchSemanticsNode().boundsInRoot
+            val schedule = clock.fetchSemanticsNode().boundsInRoot
+            val submit = send.fetchSemanticsNode().boundsInRoot
+            with(composeRule.density) {
+                assertEquals(280.dp.toPx(), screen.width, 1f)
+                assertTrue(input.width >= 144.dp.toPx() - 1)
+                assertEquals(48.dp.toPx(), schedule.width, 1f)
+                assertEquals(48.dp.toPx(), schedule.height, 1f)
+                assertEquals(48.dp.toPx(), submit.width, 1f)
+                assertTrue(submit.right <= screen.right && schedule.right <= submit.left)
+                assertTrue(input.bottom <= schedule.top)
+            }
+            clock.performClick()
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            composeRule.onNodeWithText(app.getString(org.jarsi.arkphone.R.string.schedule_time)).assertExists()
+        }
+
+    private val outboxDispatcher by lazy { StandardTestDispatcher() }
+
+    // Drain queued work at the current virtual time without firing the draft debounce.
+    // Main.immediate continuations can resume on the same thread as the Compose rule.
+    private fun drainOutbox() {
+        composeRule.runOnIdle { outboxDispatcher.scheduler.runCurrent() }
+        composeRule.waitForIdle()
+    }
+
+    private fun withScheduleScreen(
+        recipients: List<String> = listOf("0401234567"),
+        fontScale: Float = 1f,
+        exact: Boolean = false,
+        sender: SmsSender = FakeSmsSender(),
+        check: MessageOutbox.(ConversationViewModel) -> Unit,
+    ) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(app, ArkPhoneDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor(outboxDispatcher.asExecutor())
+            .setTransactionExecutor(outboxDispatcher.asExecutor())
+            .build()
+        val scope = CoroutineScope(SupervisorJob() + outboxDispatcher)
+        val store = MessageOutbox(db, { "FI" }, { 42L }, scope, outboxDispatcher)
+        val role = FakeSmsRole(true)
+        val sims = FakeSimRepository()
+        val device = object : ScheduleDevice by AndroidScheduleDevice(app, FakePermissionChecker(), role, sims) {
+            override fun exactAllowed() = exact
+        }
+        val composer = MessageComposer(store, ScheduleEngine(store, sender, device), device, sims)
+        val repo = FakeMessagesRepository().apply {
+            recipientsByThread[3L] = recipients
+            if (recipients.isEmpty()) messagesByThread[3L] = kotlinx.coroutines.flow.MutableStateFlow(listOf(message(1, 0)))
+        }
+        val model = ConversationViewModel(repo, FakeContactsRepository(), FakeBlockedNumbersRepository(),
+            sender, FakeMmsSender(), role, FakeMessageSharer(), FakeMessageNotifier(), composer)
+        try {
+            composeRule.runOnUiThread { model.open(3L) }
+            composeRule.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    ConversationScreen(model, {}, {}, {})
+                }
+            }
+            drainOutbox()
+            assertEquals(false, model.uiState.value.loading)
+            assertEquals(recipients.isNotEmpty(), composer.draft.ready)
+            store.check(model)
+        } finally {
+            model.viewModelScope.cancel()
+            scope.cancel()
+            outboxDispatcher.scheduler.runCurrent()
+            db.close()
+        }
+    }
+
+    @Test
     fun longPressRequestsSchedulingAndNeverAlsoSends() {
         var scheduled = false
         composeRule.setContent {
@@ -653,60 +848,42 @@ class ConversationScreenTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun focusedComposerAcceptsTheNextMessageThroughoutASuspendedSend() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val db = Room.inMemoryDatabaseBuilder(app, ArkPhoneDatabase::class.java).allowMainThreadQueries().build()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val store = MessageOutbox(db, { "FI" }, { 42L }, scope, Dispatchers.IO)
-        val role = FakeSmsRole(true)
-        val sims = FakeSimRepository()
-        val device = AndroidScheduleDevice(app, FakePermissionChecker(), role, sims)
-        val entered = CompletableDeferred<String>()
+        var submitted: String? = null
         val release = CompletableDeferred<Unit>()
         val sender = object : SmsSender by FakeSmsSender() {
             override suspend fun send(address: String, body: String): android.net.Uri {
-                entered.complete(body)
+                submitted = body
                 release.await()
                 return android.content.ContentUris.withAppendedId(android.provider.Telephony.Sms.CONTENT_URI, 42)
             }
         }
-        val composer = MessageComposer(store, ScheduleEngine(store, sender, device), device, sims)
-        val repo = FakeMessagesRepository()
-        repo.recipientsByThread[3L] = listOf("0401234567")
-        val model = ConversationViewModel(repo, FakeContactsRepository(), FakeBlockedNumbersRepository(),
-            sender, FakeMmsSender(), role, FakeMessageSharer(), FakeMessageNotifier(), composer)
-        try {
-            composeRule.runOnUiThread { model.open(3L) }
-            composeRule.setContent { ConversationScreen(model, {}, {}, {}) }
-            composeRule.waitUntil(5_000) { composer.draft.ready && !model.uiState.value.loading }
+        withScheduleScreen(sender = sender) { model ->
+            val draft = requireNotNull(model.composer).draft
             val field = composeRule.onNodeWithTag("composer_input")
             val send = composeRule.onNodeWithTag("composer_send")
             field.performClick().performTextInput("first")
             field.assertIsFocused()
             send.performClick()
-            composeRule.waitUntil(5_000) { entered.isCompleted }
-            assertEquals("first", runBlocking { entered.await() })
+            drainOutbox()
+            assertEquals("first", submitted)
+            assertTrue(draft.busy)
             field.assertIsEnabled().assertIsFocused().performTextInput("next")
             field.assertTextContains("next")
             send.assertIsNotEnabled()
+            val schedule = composeRule.onNodeWithContentDescription("Schedule message")
+            schedule.assertIsNotEnabled()
             release.complete(Unit)
-            composeRule.waitUntil(5_000) { !composer.draft.busy }
+            drainOutbox()
+            assertEquals(false, draft.busy)
             field.assertIsEnabled().assertIsFocused().assertTextContains("next")
             send.assertIsEnabled()
-            composeRule.runOnIdle { composer.draft.flush() }
-            val stored = scope.async(Dispatchers.IO) {
-                store.locked { store.dao.draft(composer.draft.key)?.body }
-            }
-            composeRule.waitUntil(5_000) {
-                shadowOf(android.os.Looper.getMainLooper()).idle()
-                stored.isCompleted
-            }
-            assertEquals("next", runBlocking { stored.await() })
-        } finally {
-            release.complete(Unit)
-            model.viewModelScope.cancel()
-            scope.cancel()
-            db.close()
+            schedule.assertIsEnabled()
+            composeRule.runOnIdle { draft.flush() }
+            val stored = scope.async { locked { dao.draft(draft.key)?.body } }
+            drainOutbox()
+            assertEquals("next", stored.getCompleted())
         }
     }
 

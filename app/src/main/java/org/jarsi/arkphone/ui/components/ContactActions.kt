@@ -15,13 +15,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.ContactAppAction
+import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
 import org.jarsi.arkphone.util.isContactNumber
 
 @Composable
-internal fun ContactMenuItem(number: String?, contactId: Long?, lookupKey: String?, dismiss: () -> Unit) {
+internal fun ContactMenuItems(number: String?, contactId: Long?, lookupKey: String?, dismiss: () -> Unit) {
     if (contactId == null && !isContactNumber(number)) return
     val context = LocalContext.current
     val haptics = rememberHaptics()
+    if (contactId != null) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.show_contact)) },
+            onClick = {
+                haptics.click()
+                dismiss()
+                context.startActivity(ContactCardActivity.intent(context, contactId))
+            },
+        )
+    }
     DropdownMenuItem(
         text = {
             Text(stringResource(if (contactId == null) R.string.add_to_contacts else R.string.contact_card_edit))

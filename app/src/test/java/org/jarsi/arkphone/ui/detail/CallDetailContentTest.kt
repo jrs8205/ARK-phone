@@ -3,14 +3,24 @@ package org.jarsi.arkphone.ui.detail
 import android.app.Application
 import android.content.Intent
 import android.provider.ContactsContract.Intents.Insert
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.jarsi.arkphone.data.model.CallLogEntry
@@ -19,6 +29,7 @@ import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.telecom.ChatLink
+import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -79,6 +91,53 @@ class CallDetailContentTest {
                 onWhatsAppCall = onWhatsAppCall,
                 chatLinks = links,
             )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "de-w320dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowGermanActionsWrapWithoutClippingAtDoubleFontSize() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                CallDetailContent(uiState(), {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+        val screen = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals(with(composeRule.density) { 320.dp.toPx() }, screen.width, 1f)
+        val bounds = listOf("Anrufen", "Nachricht", "WhatsApp").map { label ->
+            val text = composeRule.onNodeWithText(label, useUnmergedTree = true)
+            val results = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.single()
+            // Check the actual line. The paragraph can report overflow in a
+            // wrapping layout even when the complete line fits its text box.
+            assertEquals(1, layout.lineCount)
+            assertEquals(label.length, layout.getLineEnd(0))
+            assertTrue(label, layout.multiParagraph.maxIntrinsicWidth <= layout.size.width)
+            assertTrue(label, layout.getLineRight(0) <= layout.size.width)
+            assertTrue(label, layout.getLineBottom(0) <= layout.size.height)
+            composeRule.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.also {
+                assertTrue(label, it.left >= screen.left && it.right <= screen.right)
+                assertTrue(label, it.width >= layout.size.width + with(composeRule.density) { 32.dp.toPx() } - 1)
+            }
+        }
+        assertTrue(bounds[0].bottom <= bounds[1].top)
+        assertTrue(bounds[1].bottom <= bounds[2].top)
+        assertEquals(bounds[1].height, bounds[2].height, 1f)
+        bounds.forEach { assertEquals(screen.center.x, it.center.x, 1f) }
+    }
+
+    @Test
+    fun aWhatsAppNumberAloneOffersTheFullNumberActionsAndMenu() {
+        val only = entry(1, CallSource.WHATSAPP)
+        setContent(uiState(entries = listOf(only)).copy(displayName = null))
+        composeRule.onNodeWithText("Call").assertIsDisplayed()
+        composeRule.onNodeWithText("Message").assertIsDisplayed()
+        composeRule.onNode(hasText("WhatsApp") and hasContentDescription("Call on WhatsApp")).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        for (item in listOf("Add to contacts", "Copy number", "Edit number before call", "Block number", "Delete history")) {
+            composeRule.onNodeWithText(item).assertIsDisplayed()
         }
     }
 
@@ -142,11 +201,34 @@ class CallDetailContentTest {
         setContent(uiState())
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Add to contacts").assertIsDisplayed()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
         composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
         composeRule.onNodeWithText("Add to contacts").performClick()
         val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
         assertEquals(Intent.ACTION_INSERT_OR_EDIT, intent.action)
         assertEquals("0401234567", intent.getStringExtra(Insert.PHONE))
+    }
+
+    @Test
+    fun savedCallerOpensTheLocalCardFromAboveEdit() {
+        setContent(uiState().copy(contact = ContactMatch("Alice", null, 47)))
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        val show = composeRule.onNodeWithText("Show contact").assertIsDisplayed()
+        val edit = composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
+        assertTrue(show.fetchSemanticsNode().boundsInRoot.bottom <= edit.fetchSemanticsNode().boundsInRoot.top)
+        show.performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(ContactCardActivity::class.java.name, intent.component?.className)
+        assertEquals(47L, intent.getLongExtra("org.jarsi.arkphone.extra.CONTACT_ID", -1))
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
+    }
+
+    @Test
+    fun pendingCallerLookupCannotShowAnOldContact() {
+        setContent(uiState().copy(contactPending = true, contact = ContactMatch("Previous", null, 8)))
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
+        composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
     }
 
     @Test
@@ -162,9 +244,18 @@ class CallDetailContentTest {
 
     @Test
     fun nameOnlyWhatsAppCallerKeepsCallbackWithoutNumberActions() {
-        setContent(uiState().copy(number = ""))
-        composeRule.onNodeWithContentDescription("Call on WhatsApp").assertIsDisplayed()
+        val only = entry(1, CallSource.WHATSAPP).copy(number = "", displayName = "Alice")
+        var calls = 0
+        setContent(uiState(entries = listOf(only), canBlock = false).copy(number = ""), onWhatsAppCall = { calls++ })
+        val button = composeRule.onNode(hasText("WhatsApp") and hasContentDescription("Call on WhatsApp"))
+        assertEquals(composeRule.onRoot().fetchSemanticsNode().boundsInRoot.center.x,
+            button.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+        button.assertIsDisplayed().performClick()
+        assertEquals(1, calls)
+        composeRule.onNodeWithText("Call").assertDoesNotExist()
+        composeRule.onNodeWithText("Message").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Show contact").assertDoesNotExist()
         composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
         composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
     }
@@ -172,11 +263,16 @@ class CallDetailContentTest {
     @Test
     fun unknownRecipientShowsNeutralInstalledLinksEvenWithCallback() {
         val link = ChatLink("com.whatsapp", android.net.Uri.parse("https://wa.me/358401234567"), "WhatsApp")
-        setContent(uiState(), links = listOf(link))
+        var calls = 0
+        setContent(uiState(entries = listOf(entry(1, CallSource.WHATSAPP))).copy(displayName = null),
+            links = listOf(link), onWhatsAppCall = { calls++ })
+        val voice = hasContentDescription("Call on WhatsApp")
+        composeRule.onNode(hasText("WhatsApp") and voice).performClick()
+        assertEquals(1, calls)
         composeRule.onNodeWithText("Open chat in").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Connected apps").assertDoesNotExist()
-        composeRule.onNodeWithText("WhatsApp").performClick()
+        composeRule.onNode(hasText("WhatsApp") and !voice).performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, calls)
         val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals(link.packageName, intent.`package`)
@@ -190,6 +286,7 @@ class CallDetailContentTest {
         composeRule.onNodeWithText("Chat with Alice").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Open chat in").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Show contact").assertIsDisplayed()
         composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
         composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
     }

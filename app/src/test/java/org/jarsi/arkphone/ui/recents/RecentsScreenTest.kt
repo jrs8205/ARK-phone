@@ -9,8 +9,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.jarsi.arkphone.data.ArkPhoneDatabase
+import org.jarsi.arkphone.data.RoomWhatsAppCallLogRepository
+import org.jarsi.arkphone.data.TableWriteLock
+import org.jarsi.arkphone.data.WhatsAppCallEntity
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
@@ -87,6 +94,36 @@ class RecentsScreenTest {
             simAccounts = listOf(SimAccount("sub-1", "DNA", null)),
         )
         composeRule.onNodeWithText("DNA", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun anOldWhatsAppNameOpensNumberDetailsAndKeepsCarrierCallsSeparate() {
+        val number = "+358 40 1960771"
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), ArkPhoneDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val old = try {
+            runBlocking {
+                val dao = db.whatsAppCallDao()
+                dao.insert(WhatsAppCallEntity(
+                    callerName = "\u2066$number\u2069", callerNumber = null, type = "MISSED",
+                    timestampMillis = 1000, durationSeconds = 0, isVideo = false,
+                ))
+                RoomWhatsAppCallLogRepository(dao, TableWriteLock {}).calls().first().single()
+            }
+        } finally {
+            db.close()
+        }
+        val newer = entry(CallSource.WHATSAPP, number, name = null)
+        val carrier = entry(CallSource.PHONE, number, name = null)
+        val grouped = groupConsecutiveCalls(listOf(newer, old, carrier))
+        assertEquals(listOf(2, 1), grouped.map { it.count })
+        assertEquals(true, matchesCallQuery(old, "0401960771"))
+        var opened: String? = null
+        setContent(old, onOpenDetails = { opened = it }, onOpenNameDetails = { error("Opened a name") })
+        composeRule.onNodeWithText(number).performClick()
+        assertEquals(number, opened)
+        composeRule.onNodeWithContentDescription("Call on WhatsApp").assertIsDisplayed()
     }
 
     @Test

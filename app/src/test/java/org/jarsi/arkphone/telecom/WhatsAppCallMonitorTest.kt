@@ -1,5 +1,8 @@
 package org.jarsi.arkphone.telecom
 
+import android.app.Application
+import android.app.Notification
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -53,6 +56,22 @@ class WhatsAppCallMonitorTest {
         monitor.onCallNotificationRemoved("key-1")
         advanceUntilIdle()
         assertTrue(repository.recorded.isEmpty())
+    }
+
+    @Test
+    fun aNumberInTheTitleIsRecordedAsANumberWithoutAName() = runTest {
+        val repository = FakeWhatsAppCallLogRepository()
+        val monitor = monitor(repository)
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val notification = Notification.Builder(context, "test")
+            .setContentTitle("+358 40 1960771").build()
+        monitor.onCallNotificationPosted("call", WhatsAppCallNotificationKind.RINGING, whatsAppCaller(notification))
+        monitor.onCallNotificationRemoved("call")
+        advanceTimeBy(WhatsAppCallMonitor.ANSWER_GRACE_MILLIS)
+        runCurrent()
+        val record = repository.recorded.single()
+        assertEquals(null, record.callerName)
+        assertEquals("+358 40 1960771", record.callerNumber)
     }
 
     @Test

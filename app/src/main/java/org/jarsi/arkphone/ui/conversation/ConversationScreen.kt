@@ -14,7 +14,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -49,11 +54,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +106,7 @@ import org.jarsi.arkphone.data.ScheduledSms
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
 import org.jarsi.arkphone.ui.components.ContactAvatar
-import org.jarsi.arkphone.ui.components.ContactMenuItem
+import org.jarsi.arkphone.ui.components.ContactMenuItems
 import org.jarsi.arkphone.ui.components.SelectionTopBar
 import org.jarsi.arkphone.ui.messages.rememberMessageTimes
 import org.jarsi.arkphone.ui.theme.callIconTint
@@ -130,6 +140,10 @@ fun ConversationScreen(
     }
     val scheduled = composer.schedules
     val linked = scheduled.filter { it.providerId != null }.associateBy { it.providerId }
+    // The title can fall back to a message sender when the thread lookup is empty.
+    // Only the composer has a confirmed scheduling recipient.
+    val scheduleEligible = composer.draft.ready && composer.eligible &&
+        uiState.address != null && uiState.attachedImageUri == null
     ConversationContent(
         uiState = uiState.copy(messages = uiState.messages.filterNot { message ->
             val owner = linked[message.id]
@@ -140,8 +154,9 @@ fun ConversationScreen(
         scheduled = scheduled,
         exact = composer.exact,
         onScheduledClick = { selected = it },
+        scheduleEligible = scheduleEligible,
         onSchedule = {
-            if (composer.eligible && uiState.attachedImageUri == null) schedule = true
+            if (scheduleEligible) schedule = true
             else Toast.makeText(context, R.string.schedule_only_text, Toast.LENGTH_SHORT).show()
         },
         onBack = onBack,
@@ -201,6 +216,7 @@ fun ConversationContent(
     scheduled: List<ScheduledSms> = emptyList(),
     exact: Boolean = true,
     onScheduledClick: (ScheduledSms) -> Unit = {},
+    scheduleEligible: Boolean = false,
     onSchedule: () -> Unit = {},
     checkSchedulesOnDelete: suspend () -> Boolean = { false },
 ) {
@@ -259,6 +275,7 @@ fun ConversationContent(
                 onRemoveAttachment = onRemoveAttachment,
                 initialText = initialComposerText,
                 editor = editor,
+                scheduleEligible = scheduleEligible,
                 onSchedule = onSchedule,
             )
         },
@@ -477,7 +494,7 @@ private fun ConversationTopBar(
                     )
                 }
                 if (!uiState.isGroup && !uiState.contactPending) {
-                    ContactMenuItem(uiState.address, uiState.contactId, uiState.lookupKey) { onMenuOpenChange(false) }
+                    ContactMenuItems(uiState.address, uiState.contactId, uiState.lookupKey) { onMenuOpenChange(false) }
                 }
                 if (uiState.address != null && uiState.canBlock) {
                     DropdownMenuItem(
@@ -511,7 +528,10 @@ private fun ConversationTopBar(
 }
 
 internal val ComposerAttachIcon get() = Icons.Filled.AddPhotoAlternate
+private val ComposerButtonSize = 48.dp
+private val SendGap = 8.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComposerRow(
     enabledForThread: Boolean,
@@ -521,6 +541,7 @@ private fun ComposerRow(
     onRemoveAttachment: () -> Unit,
     initialText: String = "",
     editor: DraftEditor?,
+    scheduleEligible: Boolean,
     onSchedule: () -> Unit,
 ) {
     var local by remember { mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length))) }
@@ -556,50 +577,85 @@ private fun ComposerRow(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.Bottom) {
-            IconButton(
-                onClick = onPickImage,
-                enabled = enabled,
-                modifier = Modifier.testTag("composer_attach"),
+        val hasText = field.text.isNotBlank()
+        val showClock = scheduleEligible && hasText
+        val canSend = enabled && editor?.busy != true && (hasText || attachedImageUri != null)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Give the editor a whole line if the buttons would squeeze it.
+            // Keep the same field in composition when the clock appears.
+            val buttonsWidth = ComposerButtonSize * 2 + if (showClock) ComposerButtonSize else SendGap
+            val inline = maxWidth - buttonsWidth >= 144.dp
+            val inputWidth = if (inline) maxWidth - buttonsWidth else maxWidth
+            FlowRow(
+                horizontalArrangement = Arrangement.End,
+                itemVerticalAlignment = Alignment.Bottom,
             ) {
-                Icon(
-                    ComposerAttachIcon,
-                    contentDescription = stringResource(R.string.message_attach),
+                if (inline) AttachButton(enabled, onPickImage)
+                OutlinedTextField(
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    value = field,
+                    onValueChange = { if (editor == null) local = it else editor.change(it) },
+                    enabled = enabled,
+                    placeholder = { Text(stringResource(R.string.message_compose_hint)) },
+                    shape = RoundedCornerShape(24.dp),
+                    maxLines = 5,
+                    modifier = Modifier.width(inputWidth).testTag("composer_input"),
                 )
+                if (!inline) AttachButton(enabled, onPickImage)
+                ComposerActions(showClock, canSend, onSchedule) {
+                    onSendText(field.text)
+                    if (editor == null) local = TextFieldValue()
+                }
             }
-            OutlinedTextField(
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                value = field,
-                onValueChange = { if (editor == null) local = it else editor.change(it) },
-                enabled = enabled,
-                placeholder = { Text(stringResource(R.string.message_compose_hint)) },
-                shape = RoundedCornerShape(24.dp),
-                maxLines = 5,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("composer_input"),
+        }
+    }
+}
+
+@Composable
+private fun AttachButton(enabled: Boolean, onPickImage: () -> Unit) {
+    IconButton(
+        onClick = onPickImage,
+        enabled = enabled,
+        modifier = Modifier.size(ComposerButtonSize).testTag("composer_attach"),
+    ) {
+        Icon(ComposerAttachIcon, contentDescription = stringResource(R.string.message_attach))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComposerActions(showClock: Boolean, canSend: Boolean, onSchedule: () -> Unit, onSend: () -> Unit) {
+    val label = stringResource(R.string.schedule_message)
+    Row {
+        if (showClock) {
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                tooltip = { PlainTooltip { Text(label) } },
+                state = rememberTooltipState(),
+            ) {
+                IconButton(onClick = onSchedule, enabled = canSend, modifier = Modifier.size(ComposerButtonSize)) {
+                    Icon(Icons.Filled.Schedule, contentDescription = label)
+                }
+            }
+        } else {
+            Spacer(Modifier.width(SendGap))
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(ComposerButtonSize)
+                .combinedClickable(
+                    enabled = canSend,
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClickLabel = label,
+                    onLongClick = onSchedule,
+                    onClick = onSend,
+                ).testTag("composer_send"),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Send,
+                contentDescription = stringResource(R.string.message_send),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canSend) 1f else 0.38f),
             )
-            val canSend = enabled && editor?.busy != true && (field.text.isNotBlank() || attachedImageUri != null)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(start = 8.dp).size(48.dp)
-                    .combinedClickable(
-                        enabled = canSend,
-                        role = androidx.compose.ui.semantics.Role.Button,
-                        onLongClickLabel = stringResource(R.string.schedule_message),
-                        onLongClick = onSchedule,
-                        onClick = {
-                            onSendText(field.text)
-                            if (editor == null) local = TextFieldValue()
-                        },
-                    ).testTag("composer_send"),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.Send,
-                    contentDescription = stringResource(R.string.message_send),
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canSend) 1f else 0.38f),
-                )
-            }
         }
     }
 }

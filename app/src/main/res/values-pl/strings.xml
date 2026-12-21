@@ -29,6 +29,7 @@
     <string name="contacts_all">Wszystkie kontakty</string>
     <string name="contacts_frequent">Częste kontakty</string>
     <string name="contacts_add">Dodaj kontakt</string>
+    <string name="show_contact">Pokaż kontakt</string>
     <string name="contact_card_edit">Edytuj kontakt</string>
     <string name="number_copied">Skopiowano numer</string>
     <string name="dialpad_long_press_voicemail">Zadzwoń na pocztę głosową</string>
