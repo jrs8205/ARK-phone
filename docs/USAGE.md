@@ -167,12 +167,14 @@ ARK-phone alone in the system's app language settings.
 
 ## Troubleshooting
 
-- **Google Play Protect warns that the app may be harmful.** Play Protect
-  checks every app file it has not seen before, and it currently flags new
-  ARK-phone files, even a rebuild of an earlier version that itself installs
-  without a warning. ARK-phone contains no malware and no tracking: the source
-  code is in this repository, and every release links the VirusTotal scan of
-  its file. To install, choose **More details → Install anyway**.
+- **Google Play Protect warns that the app may be harmful.** In testing, the
+  published release files have installed without a warning, but Play Protect
+  may still flag the app on some phones. It has flagged test builds that were
+  copied to a phone by hand, including a rebuild of a version whose published
+  file installs normally. ARK-phone contains no malware and no tracking: the
+  source code is in this repository, and every release links the VirusTotal
+  scan of its file. If the warning appears, choose **More details → Install
+  anyway**.
 - **No Signal or Telegram button for a saved contact.** The button comes from
   the entry that app adds to the contact. Allow contacts access in Signal or
   Telegram and let it sync.

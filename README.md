@@ -113,11 +113,13 @@ Google's Android Developer Console, so the app keeps installing as usual under
 Google's new [sideloading
 rules](https://developer.android.com/developer-verification).
 
-**Play Protect warning.** Google Play Protect may warn that a new version "may
-be harmful": it currently flags every ARK-phone file it has not seen before.
-ARK-phone contains no malware and no tracking. The source code is here, and
-each release links the VirusTotal scan of its file. To install, choose **More
-details → Install anyway**; more in the [user guide](docs/USAGE.md#troubleshooting).
+**If Play Protect warns.** In testing, the published release files have
+installed without a warning, but Google Play Protect may still flag the app as
+"may be harmful" on some phones: it has done so for test builds copied to a
+phone by hand. ARK-phone contains no malware and no tracking: the source code
+is here, and each release links the VirusTotal scan of its file. If the
+warning appears, choose **More details → Install anyway**; more in the
+[user guide](docs/USAGE.md#troubleshooting).
 
 ## Development
 
