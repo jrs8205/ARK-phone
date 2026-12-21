@@ -63,6 +63,7 @@ data class CallDetailUiState(
 ) {
     val stats: CallStats get() = computeCallStats(entries)
     val hasWhatsAppCalls: Boolean get() = entries.any { it.source == CallSource.WHATSAPP }
+    internal val actions = detailAppActions(appActions, number)
 
     /** False for a name-only WhatsApp caller — phone actions are hidden then. */
     val hasNumber: Boolean get() = number.isNotBlank()
@@ -132,7 +133,7 @@ class CallDetailViewModel @Inject constructor(
             number = number,
             contact = match,
             contactPending = current.pending,
-            appActions = detailAppActions(current.actions, number, matching.any { it.source == CallSource.WHATSAPP }),
+            appActions = current.actions,
             displayName = when (target) {
                 is NameKey -> target.name
                 is NumberKey -> match?.displayName?.takeIf { it.isNotBlank() }

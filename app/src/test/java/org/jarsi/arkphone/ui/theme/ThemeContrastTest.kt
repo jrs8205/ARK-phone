@@ -117,12 +117,30 @@ class ThemeContrastTest {
     }
 
     @Test
+    fun arkBlueKeepsItsHueAndMeetsContrastOnLightAndDarkCards() {
+        val blue = Color(0xFF1E8FE0)
+        val light = Color(0xFFE6E7EF)
+        assertTrue(contrast(blue, light) < 3)
+        assertTrue(arkCallIconTint(light).blue < blue.blue)
+        assertEquals(blue, arkCallIconTint(ArkDarkColorScheme.surfaceContainerHigh))
+        val backgrounds = listOf(light, lightColorScheme().surfaceContainerHigh, darkColorScheme().surfaceContainerHigh)
+        for (background in backgrounds + (0..255).map { Color(it, it, it) }) {
+            val tint = arkCallIconTint(background)
+            assertContrastAtLeast(3.0, tint, background, "ARK icon on $background")
+            if (contrast(blue, background) >= 3) assertEquals(blue, tint)
+            assertTrue(tint.blue > tint.green && tint.green > tint.red)
+            assertEquals((143f - 30) / (224 - 30), (tint.green - tint.red) / (tint.blue - tint.red), 0.02f)
+        }
+    }
+
+    @Test
     @Config(sdk = [31, 35])
     fun dynamicSystemLightAndDarkHandsetsMeetContrastOnTopBarsAndCards() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         for (scheme in listOf(dynamicLightColorScheme(context), dynamicDarkColorScheme(context))) {
             for (background in listOf(scheme.surface, scheme.surfaceContainerHigh)) {
                 val actual = callIconTint(background)
+                assertContrastAtLeast(3.0, arkCallIconTint(background), background, "dynamic ARK icon")
                 assertContrastAtLeast(3.0, actual, background, "dynamic handset on $background")
                 if (contrast(CallGreen, background) >= 3) assertEquals(CallGreen, actual)
             }

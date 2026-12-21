@@ -298,6 +298,7 @@
     <string name="ark_link_storage_failed">Seost ei saanud salvestada. Proovi uuesti.</string>
     <string name="ark_link_confirm">Seo %1$s</string>
     <string name="incall_ark_call">ARK-kõne</string>
+    <string name="ark_call_description">ARK-kõne interneti kaudu. Kui ühendust ei saa, tehakse tavaline kõne.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Sissetulevad ARK-kõned</string>
     <string name="settings_backup_title">Varukoopia</string>

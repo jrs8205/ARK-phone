@@ -5,6 +5,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jarsi.arkphone.data.CallLogRepository
 import org.jarsi.arkphone.data.ContactsRepository
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.util.PermissionChecker
 import org.jarsi.arkphone.util.minutesOfDay
@@ -89,7 +90,10 @@ class CallRuleEvaluator @Inject constructor(
     private suspend fun isRepeatCaller(number: String, windowMinutes: Int): Boolean {
         val cutoff = clock.nowMillis() - windowMinutes * 60_000L
         return runCatching {
-            callLogRepository.callsSince(cutoff).any { sameCaller(it.number, number) }
+            // WhatsApp numbers can come from display text. ARK links still count.
+            callLogRepository.callsSince(cutoff).any {
+                it.source != CallSource.WHATSAPP && sameCaller(it.number, number)
+            }
         }.getOrDefault(false)
     }
 }

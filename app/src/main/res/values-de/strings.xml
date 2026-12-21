@@ -298,6 +298,7 @@
     <string name="ark_link_storage_failed">Die Verknüpfung konnte nicht gespeichert werden. Versuche es erneut.</string>
     <string name="ark_link_confirm">%1$s verknüpfen</string>
     <string name="incall_ark_call">ARK-Anruf</string>
+    <string name="ark_call_description">ARK-Anruf über das Internet. Falls keine Verbindung möglich ist, wird ein normaler Anruf gestartet.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Eingehende ARK-Anrufe</string>
     <string name="settings_backup_title">Sicherung</string>

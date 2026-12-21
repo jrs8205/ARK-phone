@@ -55,7 +55,7 @@ class ContactCardActivity : ComponentActivity() {
         }
         viewModel.load(contactId)
         setContent {
-            ArkPhoneTheme {
+            ArkPhoneTheme(callRouter) {
                 ContactCardScreen(
                     viewModel = viewModel,
                     onBack = ::finish,

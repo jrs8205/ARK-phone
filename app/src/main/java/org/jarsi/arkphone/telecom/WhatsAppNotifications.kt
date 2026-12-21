@@ -10,6 +10,7 @@ import org.jarsi.arkphone.util.whatsAppNumberFromName
 
 internal data class WhatsAppCall(
     val callerName: String?,
+    /** Parsed from display text, never a verified caller ID. */
     val callerNumber: String? = null,
     val isVideo: Boolean = false,
     /** com.whatsapp or com.whatsapp.w4b — which app posted the notification. */
@@ -98,8 +99,7 @@ private fun callerFromName(name: String): WhatsAppCall =
     whatsAppNumberFromName(name)?.let { WhatsAppCall(callerName = null, callerNumber = it) }
         ?: WhatsAppCall(callerName = name)
 
-/** "Äänipuhelu henkilöltä X" / "Incoming voice call from X" → X, split into
- *  a name or a number so the announcer can resolve numbers against contacts. */
+/** Extract X from "Äänipuhelu henkilöltä X" or "Incoming voice call from X". */
 private fun callerFromText(text: String): WhatsAppCall {
     for (separator in CALLER_SEPARATORS) {
         val index = text.lastIndexOf(separator)

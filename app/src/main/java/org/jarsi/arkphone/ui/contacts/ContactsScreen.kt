@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +35,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.Contact
+import org.jarsi.arkphone.ui.components.CallRowIcon
 import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.RowCard
 import org.jarsi.arkphone.ui.components.SearchField
@@ -43,7 +43,6 @@ import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
 import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
-import org.jarsi.arkphone.ui.theme.callIconTint
 
 @Composable
 fun ContactsScreen(
@@ -232,11 +231,7 @@ private fun ContactRowItem(
                         onCall(number)
                     },
                 ) {
-                    Icon(
-                        Icons.Filled.Call,
-                        contentDescription = stringResource(R.string.dialpad_call),
-                        tint = callIconTint(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
+                    CallRowIcon(number)
                 }
             }
         },

@@ -148,7 +148,10 @@ class SystemCallLogRepository @Inject constructor(
         val rows = mutableListOf<CallLogEntry>()
         context.contentResolver.query(
             CallLog.Calls.CONTENT_URI,
-            arrayOf(CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE),
+            arrayOf(
+                CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE,
+                CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME, CallLog.Calls.PHONE_ACCOUNT_ID,
+            ),
             CallLog.Calls.DATE + " >= ?",
             arrayOf(sinceMillis.toString()),
             null,
@@ -161,7 +164,8 @@ class SystemCallLogRepository @Inject constructor(
                     type = callTypeFrom(cursor.getInt(2)),
                     timestampMillis = cursor.getLong(3),
                     durationSeconds = 0,
-                    source = CallSource.PHONE,
+                    source = callSourceFrom(cursor.getString(4)),
+                    viaArkCall = cursor.getString(5) == ARK_PHONE_ACCOUNT_ID,
                 )
             }
         }

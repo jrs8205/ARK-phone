@@ -3,6 +3,8 @@ package org.jarsi.arkphone.ui.contactcard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +31,6 @@ import androidx.compose.material.icons.outlined.Message
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,11 +60,11 @@ import org.jarsi.arkphone.data.model.ContactDetails
 import org.jarsi.arkphone.data.model.LabeledField
 import org.jarsi.arkphone.ui.components.ConnectedApps
 import org.jarsi.arkphone.ui.components.ContactAvatar
+import org.jarsi.arkphone.ui.components.PrimaryCallButton
 import org.jarsi.arkphone.ui.components.SectionCard
 import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
-import org.jarsi.arkphone.ui.theme.CallGreen
 import org.jarsi.arkphone.ui.theme.callIconTint
 
 @Composable
@@ -211,6 +211,7 @@ fun ContactCardContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ContactCardDetails(
     details: ContactDetails,
@@ -257,23 +258,12 @@ private fun ContactCardDetails(
             }
         }
         if (firstNumber != null) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.padding(vertical = 16.dp),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             ) {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = CallGreen, contentColor = Color.White),
-                    onClick = {
-                        haptics.confirm()
-                        onCall(firstNumber)
-                    },
-                ) {
-                    Icon(Icons.Filled.Call, contentDescription = null)
-                    Text(
-                        stringResource(R.string.dialpad_call),
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
+                PrimaryCallButton(firstNumber) { onCall(firstNumber) }
                 OutlinedButton(
                     onClick = {
                         haptics.click()

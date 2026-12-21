@@ -5,8 +5,11 @@ import android.net.Uri
 import android.telecom.PhoneAccountHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.data.SettingsRepository
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.testing.FakeArkLinkRepository
 import org.jarsi.arkphone.testing.FakePermissionChecker
@@ -61,9 +64,37 @@ class CallRouterTest {
     }
 
     @Test
+    fun aLinkCannotWinBeforeSettingsLoadAndTheDefaultValueStillEmits() = runTest {
+        givenLink()
+        val pending = MutableSharedFlow<Settings>()
+        val settings = SettingsCache(object : SettingsRepository by FakeSettingsRepository() {
+            override val settings = pending
+        }, backgroundScope)
+        val cached = ArkLinkCache(links, backgroundScope)
+        cached.await()
+        val phone = PhoneCaller(
+            FakePermissionChecker().apply { grant(Manifest.permission.CALL_PHONE) },
+            FakeSimAccountRepository(), settings,
+        ) { uri, sim -> placed += uri to sim }
+        val router = CallRouter(phone, settings, cached, Optional.of(gateway)) { false }
+        val number = "044 555 2841"
+        assertEquals(null, router.currentRoutes.arkLinkFor(number))
+        assertTrue(router.placeCall(number))
+        assertEquals(number, placed.single().first.schemeSpecificPart)
+        pending.emit(Settings())
+        val predicted = router.routes.first().arkLinkFor(number)
+        assertTrue(router.placeCall(number))
+        assertEquals(predicted, gateway.started.single())
+        assertTrue(router.placeCall(number, viaInternetAllowed = false))
+        assertEquals(2, placed.size)
+        assertEquals(1, gateway.started.size)
+    }
+
+    @Test
     fun anEmergencyNumberNeverTouchesTheVoipPath() = runTest {
         links.link("112", "ARK-BBBB-BBBB", "Oops", "pk", 1_000L)
         val router = router(scope = backgroundScope)
+        assertEquals(null, router.currentRoutes.arkLinkFor("112"))
         assertTrue(router.placeCall("112"))
         assertEquals("112", placed.single().first.schemeSpecificPart)
         assertTrue(gateway.started.isEmpty())
@@ -73,14 +104,17 @@ class CallRouterTest {
     fun aUssdCodeNeverTouchesTheVoipPath() = runTest {
         givenLink()
         val router = router(scope = backgroundScope)
-        assertTrue(router.placeCall("*123#"))
-        assertEquals("*123#", placed.single().first.schemeSpecificPart)
+        val code = "*0445552841#"
+        assertEquals(null, router.currentRoutes.arkLinkFor(code))
+        assertTrue(router.placeCall(code))
+        assertEquals(code, placed.single().first.schemeSpecificPart)
         assertTrue(gateway.started.isEmpty())
     }
 
     @Test
     fun anUnlinkedNumberGoesStraightToTheCarrier() = runTest {
         val router = router(scope = backgroundScope)
+        assertEquals(null, router.currentRoutes.arkLinkFor("+358 40 1112223"))
         assertTrue(router.placeCall("+358 40 1112223"))
         assertEquals("+358 40 1112223", placed.single().first.schemeSpecificPart)
         assertTrue(gateway.started.isEmpty())
@@ -90,7 +124,9 @@ class CallRouterTest {
     fun aLinkedNumberIsHandedToTheVoipGateway() = runTest {
         givenLink()
         val router = router(scope = backgroundScope)
+        val predicted = router.currentRoutes.arkLinkFor("044 555 2841")
         assertTrue(router.placeCall("044 555 2841"))
+        assertEquals(predicted, gateway.started.single())
         assertEquals("ARK-BBBB-BBBB", gateway.started.single().code)
         assertTrue(placed.isEmpty())
     }
@@ -129,6 +165,7 @@ class CallRouterTest {
             settings = Settings(arkInternetCallsEnabled = false),
             scope = backgroundScope,
         )
+        assertEquals(null, router.currentRoutes.arkLinkFor("044 555 2841"))
         assertTrue(router.placeCall("044 555 2841"))
         assertTrue(gateway.started.isEmpty())
         assertEquals("044 555 2841", placed.single().first.schemeSpecificPart)
@@ -138,6 +175,7 @@ class CallRouterTest {
     fun aBuildWithoutTheEngineRoutesEverythingToTheCarrier() = runTest {
         givenLink()
         val router = router(withGateway = false, scope = backgroundScope)
+        assertEquals(null, router.currentRoutes.arkLinkFor("044 555 2841"))
         assertTrue(router.placeCall("044 555 2841"))
         assertEquals("044 555 2841", placed.single().first.schemeSpecificPart)
     }

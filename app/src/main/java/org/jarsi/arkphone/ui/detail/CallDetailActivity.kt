@@ -58,7 +58,7 @@ class CallDetailActivity : ComponentActivity() {
         }
         if (number.isBlank()) viewModel.setNameKey(name)
         setContent {
-            ArkPhoneTheme {
+            ArkPhoneTheme(callRouter) {
                 CallDetailScreen(
                     viewModel = viewModel,
                     onBack = ::finish,

@@ -131,9 +131,10 @@ class WhatsAppCallerTest {
         val video = voice.copy(mimeType = "vnd.android.cursor.item/vnd.com.whatsapp.video.call")
         val chat = voice.copy(mimeType = "vnd.android.cursor.item/vnd.com.whatsapp.profile")
         val actions = listOf(voice, business, other, video, chat)
-        assertEquals(listOf(other, video, chat), detailAppActions(actions, "0401234567", true))
-        assertEquals(actions, detailAppActions(actions, "0401234567", false))
-        assertEquals(actions, detailAppActions(actions, "+46401234567", true))
-        assertEquals(listOf(other, video, chat), detailAppActions(actions, "00358 40 1234567", true))
+        val result = detailAppActions(actions, "0401234567")
+        assertEquals(voice, result.whatsAppCall)
+        assertEquals(listOf(other, video, chat), result.connected)
+        assertEquals(actions, detailAppActions(actions, "+46401234567").connected)
+        assertEquals(result, detailAppActions(actions, "00358 40 1234567"))
     }
 }

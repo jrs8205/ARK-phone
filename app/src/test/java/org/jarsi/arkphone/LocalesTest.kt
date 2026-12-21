@@ -121,6 +121,19 @@ class LocalesTest {
     }
 
     @Test
+    fun arkCallLabelsAndFallbackDescriptionsAreLocalized() {
+        assertEquals("ARK call", stringIn("en", R.string.incall_ark_call))
+        assertEquals("ARK-puhelu", stringIn("fi", R.string.incall_ark_call))
+        for (tag in supported) {
+            for (id in listOf(R.string.incall_ark_call, R.string.ark_call_description)) {
+                val value = stringIn(tag, id)
+                assertTrue(tag, value.contains("ARK"))
+                if (tag != "en") assertNotEquals(tag, stringIn("en", id), value)
+            }
+        }
+    }
+
+    @Test
     fun showContactHasItsOwnLabelInEveryLanguage() {
         val english = stringIn("en", R.string.show_contact)
         assertEquals("Show contact", english)

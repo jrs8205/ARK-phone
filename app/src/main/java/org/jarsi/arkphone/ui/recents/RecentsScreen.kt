@@ -20,7 +20,6 @@ import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -47,12 +46,12 @@ import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.Contact
 import org.jarsi.arkphone.data.model.SimAccount
 import org.jarsi.arkphone.data.simLabelFor
+import org.jarsi.arkphone.ui.components.CallRowIcon
 import org.jarsi.arkphone.ui.components.RowCard
 import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
 import org.jarsi.arkphone.ui.contacts.ContactRow
-import org.jarsi.arkphone.ui.theme.callIconTint
 
 @StringRes
 internal fun callTypeLabelRes(type: CallType): Int = when (type) {
@@ -319,11 +318,7 @@ private fun RecentsRowItem(
                         onCall(entry.number)
                     },
                 ) {
-                    Icon(
-                        Icons.Filled.Call,
-                        contentDescription = stringResource(R.string.dialpad_call),
-                        tint = callIconTint(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
+                    CallRowIcon(entry.number)
                 }
             }
         },

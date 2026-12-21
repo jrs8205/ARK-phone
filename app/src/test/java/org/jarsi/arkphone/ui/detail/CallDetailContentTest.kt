@@ -1,7 +1,9 @@
 package org.jarsi.arkphone.ui.detail
 
 import android.app.Application
+import android.content.ContentUris
 import android.content.Intent
+import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.Intents.Insert
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -29,6 +31,7 @@ import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.telecom.ChatLink
+import org.jarsi.arkphone.telecom.voipCallMime
 import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -139,6 +142,42 @@ class CallDetailContentTest {
         for (item in listOf("Add to contacts", "Copy number", "Edit number before call", "Block number", "Delete history")) {
             composeRule.onNodeWithText(item).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun businessVoiceRowWithoutHistoryMovesToTheButtonAndOpensItsDataRow() {
+        val voice = ContactAppAction(52, voipCallMime("com.whatsapp.w4b"), "Business voice",
+            whatsAppNumber = "358401234567")
+        val other = voice.copy(dataId = 53, label = "Other number", whatsAppNumber = "358401234568")
+        val video = voice.copy(dataId = 54, label = "Video", mimeType = voice.mimeType.replace("voip", "video"))
+        val chat = voice.copy(dataId = 55, label = "Chat", mimeType = voice.mimeType.replace("voip.call", "profile"))
+        setContent(uiState(entries = emptyList()).copy(
+            contact = ContactMatch("Alice", null, 9), appActions = listOf(voice, other, video, chat),
+        ), onWhatsAppCall = { error("Expected direct action") })
+        composeRule.onNodeWithText(voice.label).assertDoesNotExist()
+        for (row in listOf(other, video, chat)) composeRule.onNodeWithText(row.label).assertExists()
+        assertDirectCall(voice)
+    }
+
+    @Test
+    fun historyAndBothVariantsGiveOneButtonPreferringPersonalWhatsApp() {
+        val personal = ContactAppAction(72, voipCallMime("com.whatsapp"), "Voice", whatsAppNumber = "358401234567")
+        val business = personal.copy(dataId = 73, label = "Business voice", mimeType = voipCallMime("com.whatsapp.w4b"))
+        setContent(uiState().copy(contact = ContactMatch("Alice", null, 9), appActions = listOf(business, personal)),
+            onWhatsAppCall = { error("Expected direct action") })
+        composeRule.onNodeWithText(personal.label).assertDoesNotExist()
+        composeRule.onNodeWithText(business.label).assertDoesNotExist()
+        composeRule.onNodeWithText("Connected apps").assertDoesNotExist()
+        assertDirectCall(personal)
+    }
+
+    private fun assertDirectCall(action: ContactAppAction) {
+        composeRule.onAllNodesWithContentDescription("Call on WhatsApp").assertCountEquals(1)
+        composeRule.onNodeWithContentDescription("Call on WhatsApp").performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(ContentUris.withAppendedId(Data.CONTENT_URI, action.dataId), intent.data)
+        assertEquals(action.mimeType, intent.type)
     }
 
     @Test

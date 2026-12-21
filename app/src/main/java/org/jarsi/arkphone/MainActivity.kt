@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            ArkPhoneTheme {
+            ArkPhoneTheme(callRouter) {
                 var onboardingDismissed by rememberSaveable { mutableStateOf(false) }
                 val requestedNumber by dialRequest
                 val defaultDialer by isDefault

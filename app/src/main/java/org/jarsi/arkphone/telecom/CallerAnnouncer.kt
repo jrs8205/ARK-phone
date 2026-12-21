@@ -129,18 +129,18 @@ class CallerAnnouncer @Inject constructor(
             val owner = "whatsapp:$notificationKey"
             screenOff.watch(owner) {
                 // Keep the key until removal: WhatsApp can refresh it during
-                // the same silent ring. Cancel pending lookup and repeats too.
+                // the same silent ring. Cancel pending speech and repeats too.
                 announcement.cancel()
                 stopSpeech(owner)
             }.use {
                 withTimeoutOrNull(WHATSAPP_ANNOUNCE_WINDOW_MILLIS) {
                     val settings = settingsRepository.settings.first()
                     if (!settings.announceWhatsApp || !announceGate.canAnnounce()) return@withTimeoutOrNull
-                    val name = callerName ?: callerNumber?.let {
-                        contactsRepository.lookupContact(it)?.displayName?.takeIf(String::isNotBlank)
-                    } ?: callerNumber
-                    val text = if (name != null) {
-                        context.getString(R.string.announce_whatsapp_caller, name)
+                    // A WhatsApp display name can be someone else's number. Never
+                    // turn notification text into a contact's identity.
+                    val caller = callerName?.takeIf(String::isNotBlank) ?: callerNumber?.takeIf(String::isNotBlank)
+                    val text = if (caller != null) {
+                        context.getString(R.string.announce_whatsapp_caller, caller)
                     } else {
                         context.getString(R.string.announce_whatsapp_unknown_caller)
                     }

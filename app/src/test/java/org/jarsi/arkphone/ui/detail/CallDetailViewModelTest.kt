@@ -12,6 +12,7 @@ import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.data.model.ContactDetails
 import org.jarsi.arkphone.data.model.ContactMatch
+import org.jarsi.arkphone.telecom.voipCallMime
 import org.jarsi.arkphone.testing.FakeBlockedNumbersRepository
 import org.jarsi.arkphone.testing.FakeCallLogRepository
 import org.jarsi.arkphone.testing.FakeContactsRepository
@@ -201,6 +202,36 @@ class CallDetailViewModelTest {
             while (state.loading) state = awaitItem()
         }
         assertEquals(listOf("0401234567"), callLog.deletedNumbers)
+    }
+
+    @Test
+    fun matchingVoiceActionSurvivesHistoryChangesAndClearsWithTheContact() = runTest {
+        val number = "0401234567"
+        val calls = FakeCallLogRepository()
+        val voice = ContactAppAction(6, voipCallMime("com.whatsapp"), "Voice", whatsAppNumber = "358401234567")
+        val contacts = FakeContactsRepository().apply {
+            matchesByNumber[number] = ContactMatch("Alice", null, 9)
+            detailsById[9] = ContactDetails(9, "Alice", null, false, appActions = listOf(voice))
+        }
+        val model = CallDetailViewModel(
+            calls, contacts, FakeBlockedNumbersRepository(), FakeWhatsAppCallLogRepository(), FakeSimAccountRepository(),
+        )
+        model.setNumber(number)
+        model.uiState.test {
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertEquals(voice, initial.actions.whatsAppCall)
+            assertTrue(initial.actions.connected.isEmpty())
+            calls.entries.value = listOf(whatsAppEntry(1, number, null))
+            advanceUntilIdle()
+            assertEquals(initial.actions, expectMostRecentItem().actions)
+            contacts.matchesByNumber.clear()
+            model.refreshContact()
+            advanceUntilIdle()
+            val historyOnly = expectMostRecentItem()
+            assertEquals(null, historyOnly.actions.whatsAppCall)
+            assertTrue(historyOnly.hasWhatsAppCalls)
+        }
     }
 
     @Test

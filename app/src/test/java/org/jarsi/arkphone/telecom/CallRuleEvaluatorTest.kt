@@ -3,13 +3,18 @@ package org.jarsi.arkphone.telecom
 import android.Manifest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import org.jarsi.arkphone.data.CombinedCallLogRepository
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.data.model.CallLogEntry
+import org.jarsi.arkphone.data.model.CallSource
+import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.testing.FakeCallLogRepository
 import org.jarsi.arkphone.testing.FakeContactsRepository
 import org.jarsi.arkphone.testing.FakePermissionChecker
 import org.jarsi.arkphone.testing.FakeSettingsRepository
+import org.jarsi.arkphone.testing.FakeWhatsAppCallLogRepository
 import org.jarsi.arkphone.util.Clock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,6 +144,50 @@ class CallRuleEvaluatorTest {
         evaluator.evaluate("0401234567")
         assertEquals(listOf(clock.nowMillis() - 15 * 60_000L), callLog.callsSinceRequests)
         assertEquals(0, callLog.callLogCollections)
+    }
+
+    @Test
+    fun aWhatsAppMatchDoesNotGrantTheRepeatExceptionButACarrierMatchDoes() = runTest {
+        val system = FakeCallLogRepository()
+        val whatsApp = FakeWhatsAppCallLogRepository()
+        val settings = Settings(blockAllCallers = true, allowRepeatCallers = true, repeatCallerWindowMinutes = 15)
+        val evaluator = CallRuleEvaluator(
+            SettingsCache(FakeSettingsRepository(settings), backgroundScope),
+            FakeContactsRepository(),
+            CombinedCallLogRepository(system, whatsApp),
+            clock,
+            FakePermissionChecker().apply { grant(Manifest.permission.READ_CONTACTS) },
+        )
+        val cutoff = clock.nowMillis() - 15 * 60_000L
+        val carrier = CallLogEntry(1, "+358 40 1960771", null, CallType.MISSED, cutoff, 0)
+        val incoming = "0401960771"
+        whatsApp.entries.value = listOf(carrier.copy(source = CallSource.WHATSAPP, timestampMillis = cutoff + 1))
+        assertTrue(evaluator.evaluate(incoming).block)
+
+        system.entries.value = listOf(carrier.copy(timestampMillis = cutoff - 1))
+        assertTrue(evaluator.evaluate(incoming).block)
+        system.entries.value = listOf(carrier)
+        assertFalse(evaluator.evaluate(incoming).block)
+    }
+
+    @Test
+    fun onlyWhatsAppIsExcludedFromSystemHistoryForRepeatCallers() = runTest {
+        val system = FakeCallLogRepository()
+        val settings = Settings(blockAllCallers = true, allowRepeatCallers = true)
+        val evaluator = CallRuleEvaluator(
+            SettingsCache(FakeSettingsRepository(settings), backgroundScope),
+            FakeContactsRepository(),
+            system,
+            clock,
+            FakePermissionChecker(),
+        )
+        val entry = CallLogEntry(1, "0401234567", null, CallType.INCOMING, clock.nowMillis() - 1_000, 30)
+        system.entries.value = listOf(entry.copy(source = CallSource.WHATSAPP))
+        assertTrue(evaluator.evaluate(entry.number).block)
+        system.entries.value = listOf(entry.copy(viaArkCall = true))
+        assertFalse(evaluator.evaluate(entry.number).block)
+        system.entries.value = listOf(entry.copy(source = CallSource.OTHER))
+        assertFalse(evaluator.evaluate(entry.number).block)
     }
 
     @Test

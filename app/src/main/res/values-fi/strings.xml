@@ -298,6 +298,7 @@
     <string name="ark_link_storage_failed">Linkkiä ei voitu tallentaa. Yritä uudelleen.</string>
     <string name="ark_link_confirm">Linkitä %1$s</string>
     <string name="incall_ark_call">ARK-puhelu</string>
+    <string name="ark_call_description">ARK-puhelu internetin kautta. Jos yhteys ei onnistu, soitetaan tavallinen puhelu.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Saapuvat ARK-puhelut</string>
     <string name="settings_backup_title">Varmuuskopio</string>

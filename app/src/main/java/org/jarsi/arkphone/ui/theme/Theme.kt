@@ -7,9 +7,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.jarsi.arkphone.telecom.CallRouter
+import org.jarsi.arkphone.telecom.CallRoutes
 import kotlin.math.roundToInt
 
 /** Fixed call-action colors, independent of the theme, like in stock dialers. */
@@ -38,6 +45,31 @@ internal fun callIconTint(surface: Color): Color {
 
 val CallDeclineRed = Color(0xFFD32F2F)
 
+private val ArkBlue = Color(0xFF1E8FE0)
+
+/** Move toward white or black along the same sRGB hue until the icon reaches 3:1. */
+internal fun arkCallIconTint(surface: Color): Color {
+    val background = surface.luminance() + 0.05f
+    val original = ArkBlue.luminance() + 0.05f
+    if (original >= 3 * background || background >= 3 * original) return ArkBlue
+    // At 0.18 relative luminance, white and black have nearly equal contrast.
+    val lighten = background < 0.18f + 0.05f
+    val destination = if (lighten) 255 else 0
+    fun shade(step: Int): Color {
+        fun channel(value: Int) = value + ((destination - value) * step / 255f).roundToInt()
+        return Color(channel(30), channel(143), channel(224))
+    }
+    var low = 1
+    var high = 255
+    while (low < high) {
+        val mid = (low + high) / 2
+        val luminance = shade(mid).luminance() + 0.05f
+        val enough = if (lighten) luminance >= 3 * background else background >= 3 * luminance
+        if (enough) high = mid else low = mid + 1
+    }
+    return shade(low)
+}
+
 /** Fallback scheme for devices without dynamic color (API 26-30). */
 internal val ArkDarkColorScheme = darkColorScheme(
     primary = Color(0xFF9ECAFF),
@@ -53,6 +85,16 @@ internal val ArkDarkColorScheme = darkColorScheme(
     surfaceVariant = Color(0xFF43474E),
     onSurfaceVariant = Color(0xFFC3C6CF),
 )
+
+internal val LocalCallRoutes = compositionLocalOf<CallRoutes?> { null }
+
+/** Collect the two warm caches once per calling activity, including after a return from Settings. */
+@Composable
+internal fun ArkPhoneTheme(callRouter: CallRouter, content: @Composable () -> Unit) {
+    val initial = remember(callRouter) { callRouter.currentRoutes }
+    val routes by callRouter.routes.collectAsStateWithLifecycle(initialValue = initial)
+    CompositionLocalProvider(LocalCallRoutes provides routes) { ArkPhoneTheme(content) }
+}
 
 @Composable
 fun ArkPhoneTheme(content: @Composable () -> Unit) {

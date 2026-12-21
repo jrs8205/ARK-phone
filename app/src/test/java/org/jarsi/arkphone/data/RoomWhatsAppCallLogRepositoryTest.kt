@@ -84,7 +84,7 @@ class RoomWhatsAppCallLogRepositoryTest {
     }
 
     @Test
-    fun oldNumericNamesAreReadableAndCountAsRepeatCallsWithoutRewritingStorage() = runTest {
+    fun oldNumericNamesStayWhatsAppRowsWithoutRewritingStorage() = runTest {
         val name = "\u200e+358 40 1960771\u200f"
         repository.record(record(name, null).copy(sourcePackage = "com.whatsapp.w4b"))
         val combined = CombinedCallLogRepository(FakeCallLogRepository(), repository)
@@ -92,7 +92,9 @@ class RoomWhatsAppCallLogRepositoryTest {
         assertEquals("+358 40 1960771", entry.number)
         assertEquals(null, entry.displayName)
         assertEquals("com.whatsapp.w4b", entry.whatsAppPackage)
-        assertTrue(sameCaller(combined.callsSince(1_000).single().number, "0401960771"))
+        val recent = combined.callsSince(1_000).single()
+        assertEquals(CallSource.WHATSAPP, recent.source)
+        assertTrue(sameCaller(recent.number, "0401960771"))
         assertTrue(combined.callsSince(1_001).isEmpty())
         val raw = db.whatsAppCallDao().callsOnce().single()
         assertEquals(name, raw.callerName)

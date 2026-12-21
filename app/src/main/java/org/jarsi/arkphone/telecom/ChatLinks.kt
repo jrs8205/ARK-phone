@@ -40,17 +40,15 @@ internal fun Context.installedChatLinks(number: String): List<ChatLink> {
     }
 }
 
-/** Suppress only the duplicate voice call. A linked contact can own several numbers. */
-internal fun detailAppActions(
-    actions: List<ContactAppAction>,
-    number: String,
-    hasWhatsAppCalls: Boolean,
-): List<ContactAppAction> {
-    if (!hasWhatsAppCalls) return actions
-    return actions.filterNot { action ->
-        val target = action.whatsAppNumber ?: return@filterNot false
+internal data class DetailAppActions(val whatsAppCall: ContactAppAction?, val connected: List<ContactAppAction>)
+
+/** Lift just this number's voice rows into one button. As in the contact mapper, personal sorts first. */
+internal fun detailAppActions(actions: List<ContactAppAction>, number: String): DetailAppActions {
+    val (calls, connected) = actions.partition { action ->
+        val target = action.whatsAppNumber ?: return@partition false
         val voice = action.mimeType == voipCallMime(WHATSAPP_PACKAGE) ||
             action.mimeType == voipCallMime(WHATSAPP_BUSINESS_PACKAGE)
         voice && whatsAppRowMatches(number, null, target, null)
     }
+    return DetailAppActions(calls.minByOrNull { it.mimeType }, connected)
 }

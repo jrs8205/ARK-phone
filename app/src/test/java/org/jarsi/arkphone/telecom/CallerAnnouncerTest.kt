@@ -2,6 +2,7 @@ package org.jarsi.arkphone.telecom
 
 import android.app.Application
 import android.app.Notification
+import android.app.Person
 import android.content.Intent
 import android.os.Looper
 import android.os.PowerManager
@@ -247,34 +248,65 @@ class CallerAnnouncerTest {
         announcer.onWhatsAppRingingStopped("wa-key-1")
     }
 
-    @Test
-    fun numericWhatsAppTitlesAreAnnouncedByContactOrByNumber() = runTest {
+    private val savedNumber = "+358 40 1960771"
+
+    private fun assertUnverifiedWhatsAppNumber(notification: Notification) = runTest {
+        val caller = whatsAppCaller(notification)
+        assertEquals(WhatsAppCall(null, savedNumber), caller)
         val speech = FakeSpeechEngine()
         val contacts = FakeContactsRepository().apply {
-            matchesByNumber["+358 40 1960771"] = ContactMatch("Bob", null)
+            matchesByNumber[savedNumber] = ContactMatch("Bob", null)
         }
         val announcer = announcer(speech, contacts = contacts, announceWhatsApp = true)
-        for (number in listOf("+358 40 1960771", "0401234567")) {
-            val caller = whatsAppCaller(Notification.Builder(context, "test")
-                .setContentTitle("\u2066$number\u2069").build())
-            announcer.onWhatsAppRinging(number, caller.callerName, caller.callerNumber)
-            runCurrent()
-            announcer.onWhatsAppRingingStopped(number)
-        }
-        assertEquals(listOf("Bob is calling on WhatsApp", "0401234567 is calling on WhatsApp"), speech.spoken)
+        announcer.onWhatsAppRinging("wa", caller.callerName, caller.callerNumber)
+        runCurrent()
+        announcer.onWhatsAppRingingStopped("wa")
+        assertEquals(listOf("$savedNumber is calling on WhatsApp"), speech.spoken)
+        assertEquals(0, contacts.lookupCalls)
     }
 
     @Test
-    fun whatsAppCallerNumberIsResolvedFromContacts() = runTest {
+    fun numericWhatsAppPersonCannotImpersonateASavedContact() {
+        val notification = Notification.Builder(context, "test").setContentTitle("Other").build()
+        notification.extras.putParcelable("android.callPerson", Person.Builder().setName(savedNumber).build())
+        assertUnverifiedWhatsAppNumber(notification)
+    }
+
+    @Test
+    fun numericWhatsAppTitleIsSpokenWithoutContactLookup() {
+        assertUnverifiedWhatsAppNumber(
+            Notification.Builder(context, "test").setContentTitle("\u2066$savedNumber\u2069").build(),
+        )
+    }
+
+    @Test
+    fun whatsAppNumberAfterFromIsSpokenWithoutContactLookup() {
+        assertUnverifiedWhatsAppNumber(
+            Notification.Builder(context, "test").setContentTitle("[ 0401234567 ]")
+                .setContentText("Incoming voice call from $savedNumber").build(),
+        )
+    }
+
+    @Test
+    fun whatsAppFreeTextNumberIsSpokenWithoutContactLookup() {
+        assertUnverifiedWhatsAppNumber(
+            Notification.Builder(context, "test").setContentText("Call: $savedNumber").build(),
+        )
+    }
+
+    @Test
+    fun whatsAppPersonNameIsSpokenAsShown() = runTest {
+        val notification = Notification.Builder(context, "test").setContentTitle(savedNumber).build()
+        notification.extras.putParcelable("android.callPerson", Person.Builder().setName("Alice Smith").build())
+        val caller = whatsAppCaller(notification)
         val speech = FakeSpeechEngine()
-        val contacts = FakeContactsRepository().apply {
-            matchesByNumber["+358 44 5552841"] = ContactMatch("Bob", null)
-        }
+        val contacts = FakeContactsRepository()
         val announcer = announcer(speech, contacts = contacts, announceWhatsApp = true)
-        announcer.onWhatsAppRinging("wa-key-1", null, "+358 44 5552841")
+        announcer.onWhatsAppRinging("wa", caller.callerName, caller.callerNumber)
         runCurrent()
-        assertEquals(listOf("Bob is calling on WhatsApp"), speech.spoken)
-        announcer.onWhatsAppRingingStopped("wa-key-1")
+        announcer.onWhatsAppRingingStopped("wa")
+        assertEquals(listOf("Alice Smith is calling on WhatsApp"), speech.spoken)
+        assertEquals(0, contacts.lookupCalls)
     }
 
     @Test

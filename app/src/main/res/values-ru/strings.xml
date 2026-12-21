@@ -314,6 +314,7 @@
     <string name="ark_link_storage_failed">Не удалось сохранить связь. Попробуйте ещё раз.</string>
     <string name="ark_link_confirm">Привязать %1$s</string>
     <string name="incall_ark_call">ARK-вызов</string>
+    <string name="ark_call_description">Вызов ARK через интернет. Если соединение недоступно, выполняется обычный звонок.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Входящие ARK-вызовы</string>
     <string name="settings_backup_title">Резервная копия</string>

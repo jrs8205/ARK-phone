@@ -1,11 +1,29 @@
 package org.jarsi.arkphone.telecom
 
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.voip.ArkLink
 import org.jarsi.arkphone.voip.ArkLinkCache
 import org.jarsi.arkphone.voip.VoipCallGateway
+import org.jarsi.arkphone.voip.linkFor
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** One snapshot for the visible actions. Re-read the caches at the time of the tap. */
+internal class CallRoutes(
+    private val links: Map<String, ArkLink>,
+    private val emergencyNumbers: EmergencyNumbers,
+) {
+    fun arkLinkFor(number: String): ArkLink? {
+        if (links.isEmpty() || number.isBlank() || number.any { it == '*' || it == '#' }) return null
+        // Check the map before asking telephony, so ordinary rows never need a platform call.
+        val link = links.linkFor(number) ?: return null
+        return link.takeUnless { emergencyNumbers.isEmergency(number) }
+    }
+}
 
 /**
  * The one branch in the outgoing-call path. Every rejection lands on the same
@@ -22,6 +40,18 @@ class CallRouter @Inject constructor(
     private val voipCallGateway: Optional<VoipCallGateway>,
     private val emergencyNumbers: EmergencyNumbers,
 ) {
+    private fun routesFor(enabled: Boolean, links: Map<String, ArkLink>) =
+        CallRoutes(if (enabled && voipCallGateway.isPresent) links else emptyMap(), emergencyNumbers)
+
+    internal val currentRoutes: CallRoutes
+        get() = routesFor(settingsCache.ready && settingsCache.current.arkInternetCallsEnabled, linkCache.current)
+
+    internal val routes = combine(
+        settingsCache.loadedSettings.map { it.arkInternetCallsEnabled }.distinctUntilChanged(),
+        linkCache.snapshots,
+        ::routesFor,
+    )
+
     /**
      * Returns false only when the call could not be placed at all.
      * [viaInternetAllowed] is false for callers that cannot host the VoIP
@@ -30,22 +60,11 @@ class CallRouter @Inject constructor(
      */
     fun placeCall(number: String, viaInternetAllowed: Boolean = true): Boolean {
         if (number.isBlank()) return false
-        // The contract in the class doc, made real: an emergency call or a
-        // USSD/MMI string (* or # anywhere) never waits on the internet path,
-        // even if a link key happens to collide with its digits.
-        if (number.any { it == '*' || it == '#' } || emergencyNumbers.isEmergency(number)) {
-            return phoneCaller.placeCall(number)
-        }
         if (!viaInternetAllowed) return phoneCaller.placeCall(number)
-        val gateway = voipCallGateway.orElse(null) ?: return phoneCaller.placeCall(number)
-        // Until DataStore's first emission, current is the DEFAULTS — which
-        // say enabled. A user-persisted OFF must win over a cold-start call.
-        if (!settingsCache.ready) return phoneCaller.placeCall(number)
-        if (!settingsCache.current.arkInternetCallsEnabled) return phoneCaller.placeCall(number)
-        val link = linkCache.linkFor(number) ?: return phoneCaller.placeCall(number)
+        val link = currentRoutes.arkLinkFor(number) ?: return phoneCaller.placeCall(number)
         // A bug anywhere in the engine must still leave the user with a call.
         val started = runCatching {
-            gateway.startCall(link) { phoneCaller.placeCall(number) }
+            voipCallGateway.get().startCall(link) { phoneCaller.placeCall(number) }
         }.getOrDefault(false)
         if (started) return true
         return phoneCaller.placeCall(number)

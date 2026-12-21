@@ -306,6 +306,7 @@
     <string name="ark_link_storage_failed">Le lien n\'a pas pu être enregistré. Réessayez.</string>
     <string name="ark_link_confirm">Lier %1$s</string>
     <string name="incall_ark_call">Appel ARK</string>
+    <string name="ark_call_description">Appel ARK par Internet. Si la connexion échoue, un appel classique est lancé.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Appels ARK entrants</string>
     <string name="settings_backup_title">Sauvegarde</string>

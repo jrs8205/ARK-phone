@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,12 +58,9 @@ class ArkLinkCache @Inject constructor(
     }
 
     val current: Map<String, ArkLink> get() = state.value
+    internal val snapshots = state.asStateFlow()
 
-    fun linkFor(number: String): ArkLink? {
-        val key = arkLinkKey(number)
-        if (key.isEmpty()) return null
-        return state.value[key]
-    }
+    fun linkFor(number: String): ArkLink? = current.linkFor(number)
 
     suspend fun await(): Map<String, ArkLink> {
         firstLoad.await()
@@ -83,4 +81,9 @@ class ArkLinkCache @Inject constructor(
         }
         loaded.await()
     }
+}
+
+internal fun Map<String, ArkLink>.linkFor(number: String): ArkLink? {
+    val key = arkLinkKey(number)
+    return if (key.isEmpty()) null else get(key)
 }

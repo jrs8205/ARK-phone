@@ -314,6 +314,7 @@
     <string name="ark_link_storage_failed">Nie udało się zapisać powiązania. Spróbuj ponownie.</string>
     <string name="ark_link_confirm">Powiąż %1$s</string>
     <string name="incall_ark_call">Połączenie ARK</string>
+    <string name="ark_call_description">Połączenie ARK przez internet. Jeśli nie uda się połączyć, telefon wykona zwykłe połączenie.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Przychodzące połączenia ARK</string>
     <string name="settings_backup_title">Kopia zapasowa</string>

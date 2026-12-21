@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.di.ApplicationScope
@@ -58,6 +60,12 @@ class SettingsCache @Inject constructor(
 
     /** False until the first DataStore emission; [current] is defaults then. */
     val ready: Boolean get() = firstLoad.isCompleted
+
+    /** A cold start must not publish the enabled-by-default setting as the user's choice. */
+    internal val loadedSettings = flow {
+        firstLoad.await()
+        emitAll(state)
+    }
 
     suspend fun await(): Settings {
         firstLoad.await()

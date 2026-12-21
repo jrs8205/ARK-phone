@@ -306,6 +306,7 @@
     <string name="ark_link_storage_failed">No se pudo guardar el vínculo. Inténtalo de nuevo.</string>
     <string name="ark_link_confirm">Vincular %1$s</string>
     <string name="incall_ark_call">Llamada ARK</string>
+    <string name="ark_call_description">Llamada ARK por Internet. Si no se puede conectar, se realiza una llamada normal.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Llamadas ARK entrantes</string>
     <string name="settings_backup_title">Copia de seguridad</string>

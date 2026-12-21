@@ -19,12 +19,9 @@ import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallMissed
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Message
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -70,13 +67,13 @@ import org.jarsi.arkphone.ui.components.ChatApps
 import org.jarsi.arkphone.ui.components.ConnectedApps
 import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.ContactMenuItems
+import org.jarsi.arkphone.ui.components.PrimaryCallButton
 import org.jarsi.arkphone.ui.components.RowCard
 import org.jarsi.arkphone.ui.components.contactActionIntent
 import org.jarsi.arkphone.ui.components.openAppAction
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
 import org.jarsi.arkphone.ui.recents.callTypeLabelRes
-import org.jarsi.arkphone.ui.theme.CallGreen
 import org.jarsi.arkphone.util.formatDuration
 import org.jarsi.arkphone.util.isContactNumber
 
@@ -135,6 +132,7 @@ fun CallDetailContent(
     chatLinks: List<ChatLink> = emptyList(),
 ) {
     val haptics = rememberHaptics()
+    val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     Scaffold(
@@ -263,20 +261,7 @@ fun CallDetailContent(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             ) {
                 if (uiState.hasNumber) {
-                    Button(
-                        colors = ButtonDefaults.buttonColors(containerColor = CallGreen, contentColor = Color.White),
-                        onClick = {
-                            haptics.confirm()
-                            onCall()
-                        },
-                    ) {
-                        Icon(Icons.Filled.Call, contentDescription = null)
-                        Text(
-                            stringResource(R.string.dialpad_call),
-                            maxLines = 1,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
+                    PrimaryCallButton(uiState.number, onCall)
                     OutlinedButton(
                         onClick = {
                             haptics.click()
@@ -291,11 +276,13 @@ fun CallDetailContent(
                         )
                     }
                 }
-                if (uiState.hasWhatsAppCalls) {
+                val directCall = uiState.actions.whatsAppCall
+                if (directCall != null || uiState.hasWhatsAppCalls) {
                     OutlinedButton(
                         onClick = {
                             haptics.confirm()
-                            onWhatsAppCall()
+                            if (directCall != null) context.openAppAction(contactActionIntent(directCall))
+                            else onWhatsAppCall()
                         },
                     ) {
                         Icon(
@@ -313,8 +300,7 @@ fun CallDetailContent(
             }
             if (!uiState.contactPending && (uiState.contact != null || isContactNumber(uiState.number))) {
                 if (uiState.contact != null) {
-                    val context = LocalContext.current
-                    ConnectedApps(uiState.appActions) { context.openAppAction(contactActionIntent(it)) }
+                    ConnectedApps(uiState.actions.connected) { context.openAppAction(contactActionIntent(it)) }
                 } else {
                     ChatApps(chatLinks)
                 }

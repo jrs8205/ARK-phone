@@ -298,6 +298,7 @@
     <string name="ark_link_storage_failed">Länken kunde inte sparas. Försök igen.</string>
     <string name="ark_link_confirm">Länka %1$s</string>
     <string name="incall_ark_call">ARK-samtal</string>
+    <string name="ark_call_description">ARK-samtal via internet. Om det inte går rings ett vanligt samtal i stället.</string>
     <string name="call_feature_ark">ARK</string>
     <string name="notification_channel_incoming_ark">Inkommande ARK-samtal</string>
     <string name="settings_backup_title">Säkerhetskopia</string>
