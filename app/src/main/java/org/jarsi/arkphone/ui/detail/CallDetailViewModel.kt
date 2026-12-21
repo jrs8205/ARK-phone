@@ -29,7 +29,6 @@ import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.data.model.ContactMatch
 import org.jarsi.arkphone.data.model.SimAccount
 import org.jarsi.arkphone.telecom.detailAppActions
-import org.jarsi.arkphone.util.isContactNumber
 
 data class CallStats(
     val total: Int,
@@ -97,6 +96,7 @@ class CallDetailViewModel @Inject constructor(
         val match: ContactMatch? = null,
         val actions: List<ContactAppAction> = emptyList(),
         val pending: Boolean = false,
+        val number: String? = null,
     )
 
     private val contact = MutableStateFlow(ContactState())
@@ -125,13 +125,14 @@ class CallDetailViewModel @Inject constructor(
     val uiState: StateFlow<CallDetailUiState> = combine(
         key.filterNotNull(), entries, contact, blockingState,
     ) { target, matching, result, (isBlocked, blockingAvailable, sims) ->
-        val match = result.match
         val number = (target as? NumberKey)?.number.orEmpty()
+        val current = result.takeIf { it.number == number } ?: ContactState(pending = number.isNotBlank())
+        val match = current.match
         CallDetailUiState(
             number = number,
             contact = match,
-            contactPending = result.pending,
-            appActions = detailAppActions(result.actions, number, matching.any { it.source == CallSource.WHATSAPP }),
+            contactPending = current.pending,
+            appActions = detailAppActions(current.actions, number, matching.any { it.source == CallSource.WHATSAPP }),
             displayName = when (target) {
                 is NameKey -> target.name
                 is NumberKey -> match?.displayName?.takeIf { it.isNotBlank() }
@@ -167,16 +168,16 @@ class CallDetailViewModel @Inject constructor(
     fun refreshContact() {
         contactJob?.cancel()
         val number = (key.value as? NumberKey)?.number
-        if (number == null || !isContactNumber(number)) {
+        if (number.isNullOrBlank()) {
             contact.value = ContactState()
             return
         }
-        contact.value = ContactState(pending = true)
+        if (contact.value.number != number) contact.value = ContactState(pending = true, number = number)
         contactJob = viewModelScope.launch {
             val match = contactsRepository.lookupContact(number)
             val details = match?.contactId?.let { contactsRepository.contactDetails(it) }
             ensureActive()
-            contact.value = ContactState(match, details?.appActions.orEmpty())
+            contact.value = ContactState(match, details?.appActions.orEmpty(), number = number)
         }
     }
 

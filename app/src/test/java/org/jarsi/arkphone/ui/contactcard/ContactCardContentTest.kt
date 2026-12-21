@@ -189,4 +189,12 @@ class ContactCardContentTest {
         composeRule.onNodeWithContentDescription("Directions").performScrollTo().performClick()
         assertEquals("Kotikatu 1, 00100 Helsinki", opened)
     }
+
+    @Test
+    fun fieldDefaultLeavesTheTintToTheLeadingSlot() {
+        val source = java.io.File("src/main/java/org/jarsi/arkphone/ui/contactcard/ContactCardScreen.kt")
+            .readText().substringAfter("private fun FieldRow(")
+        org.junit.Assert.assertTrue(source.substringBefore(") {").contains("tint: Color? = null"))
+        org.junit.Assert.assertTrue(source.substringAfter("leadingContent =").contains("tint ?: LocalContentColor.current"))
+    }
 }

@@ -1,5 +1,6 @@
 package org.jarsi.arkphone
 
+import org.jarsi.arkphone.messaging.ScheduleEngine
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,8 @@ class ArkPhoneApp : Application() {
 
     @Inject lateinit var blockedNumbersMigration: BlockedNumbersMigration
 
+    @Inject lateinit var schedules: ScheduleEngine
+
     @Inject lateinit var backupRecovery: BackupRecoveryStartup
 
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
@@ -43,6 +46,7 @@ class ArkPhoneApp : Application() {
         // committed, its tables did not) is finished before any ARK call is
         // admitted under the restored identity.
         backupRecovery.onAppStart()
+        appScope.launch { schedules.reconcile() }
         voipStartup.ifPresent(VoipStartup::onAppStart)
     }
 }

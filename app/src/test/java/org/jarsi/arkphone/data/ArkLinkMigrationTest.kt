@@ -54,7 +54,7 @@ class ArkLinkMigrationTest {
     fun migrationKeepsWhatsAppRowsAndAddsAnEmptyLinkTable() = runTest {
         createVersion2Database()
         val db = Room.databaseBuilder(context, ArkPhoneDatabase::class.java, DB_NAME)
-            .addMigrations(ArkPhoneDatabase.MIGRATION_1_2, ArkPhoneDatabase.MIGRATION_2_3)
+            .addMigrations(*ArkPhoneDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
@@ -69,7 +69,7 @@ class ArkLinkMigrationTest {
     fun theMigratedDatabaseAcceptsLinkRows() = runTest {
         createVersion2Database()
         val db = Room.databaseBuilder(context, ArkPhoneDatabase::class.java, DB_NAME)
-            .addMigrations(ArkPhoneDatabase.MIGRATION_1_2, ArkPhoneDatabase.MIGRATION_2_3)
+            .addMigrations(*ArkPhoneDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {

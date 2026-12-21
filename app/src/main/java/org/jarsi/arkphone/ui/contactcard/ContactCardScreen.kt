@@ -434,7 +434,7 @@ private fun FieldRow(
     field: LabeledField,
     icon: ImageVector,
     onTap: (() -> Unit)?,
-    tint: Color = LocalContentColor.current,
+    tint: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     ListItem(
@@ -442,7 +442,7 @@ private fun FieldRow(
         colors = transparentListItemColors(),
         headlineContent = { Text(field.value) },
         supportingContent = field.label?.let { label -> { Text(label) } },
-        leadingContent = { Icon(icon, contentDescription = null, tint = tint) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = tint ?: LocalContentColor.current) },
         trailingContent = trailing,
     )
 }

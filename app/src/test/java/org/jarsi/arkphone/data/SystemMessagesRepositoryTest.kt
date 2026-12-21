@@ -374,4 +374,12 @@ class SystemMessagesRepositoryTest {
         put(Telephony.Sms.READ, read)
         put(Telephony.Sms.SUBSCRIPTION_ID, subId)
     }
+
+    @Test
+    fun partialGroupLookupCannotAuthorizeOneToOneScheduling() = runTest {
+        provider.canonicalAddresses[7L] = "0401234567"
+        provider.conversationRows += arrayOf<Any?>(3L, 123L, 1, "7 8", "Hello", 0)
+        assertTrue(repository.recipients(3).isEmpty())
+        assertTrue(repository.conversations().first().single().addresses.isEmpty())
+    }
 }

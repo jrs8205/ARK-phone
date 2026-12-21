@@ -50,7 +50,7 @@ data class BackupWhatsAppCall(
     val sourcePackage: String,
 )
 
-/** Everything the app owns, in the shape the backup file carries. */
+/** Portable settings, links and calls, in the shape the backup file carries. */
 data class BackupSnapshot(
     val createdAtMillis: Long,
     val appVersion: String,

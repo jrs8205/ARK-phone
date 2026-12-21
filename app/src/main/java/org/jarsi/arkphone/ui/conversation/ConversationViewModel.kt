@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.BlockedNumbersRepository
 import org.jarsi.arkphone.data.ContactsRepository
 import org.jarsi.arkphone.data.MessagesRepository
@@ -101,6 +102,7 @@ class ConversationViewModel @Inject constructor(
     private val smsRole: SmsRole,
     private val messageSharer: MessageSharer,
     private val messageNotifier: MessageNotifier,
+    val composer: MessageComposer? = null,
 ) : ViewModel() {
 
     private val threadId = MutableStateFlow<Long?>(null)
@@ -146,7 +148,7 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch {
             val single = addresses.map { it.singleOrNull() }.distinctUntilChanged()
             combine(single, refresh) { address, _ -> address }.collectLatest { address ->
-                contact.value = null
+                if (contact.value?.address != address) contact.value = null
                 if (address != null) {
                     val match = if (isContactNumber(address)) contactsRepository.lookupContact(address) else null
                     contact.value = Lookup(address, match)
@@ -157,8 +159,9 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun refreshContact() {
+        canSend.value = smsRole.isHeld()
+        composer?.resume()
         contactsRepository.refresh()
-        contact.value = null
         refresh.update { it + 1 }
     }
 
@@ -196,12 +199,14 @@ class ConversationViewModel @Inject constructor(
         initialValue = ConversationUiState(),
     )
 
-    fun open(threadId: Long) {
+    fun open(threadId: Long, shared: String? = null, editId: String? = null) {
         if (this.threadId.value == threadId) return
         this.threadId.value = threadId
         canSend.value = smsRole.isHeld()
         viewModelScope.launch {
-            recipients.value = messagesRepository.recipients(threadId)
+            val members = messagesRepository.recipients(threadId)
+            recipients.value = members
+            launch { composer?.open(members, shared, editId) }
             messagesRepository.markThreadRead(threadId)
             messageNotifier.cancelThread(threadId)
             canBlock.value = blockedNumbersRepository.canBlock()
@@ -245,8 +250,8 @@ class ConversationViewModel @Inject constructor(
         val groupRecipients = recipients.value?.takeIf { it.size > 1 }
         val address = state.address
         if (groupRecipients == null && address == null) return
-        viewModelScope.launch {
-            when {
+        val send: suspend () -> Unit = {
+            val result = when {
                 // A group reply is a group MMS even when it is only text:
                 // that is what keeps everyone's copy in the same thread.
                 // It also rides the SIM the group last arrived on — another
@@ -270,8 +275,16 @@ class ConversationViewModel @Inject constructor(
                 }
                 else -> smsSender.send(address!!, trimmed)
             }
+            if (composer != null) {
+                if (result != null) composer.draft.sent() else {
+                    composer.draft.failedStart()
+                    if (attachedImage.value == null) attachedImage.value = attachment
+                    if (composer.draft.conflict == null) composer.error = R.string.incall_reject_message_failed
+                }
+            }
             messagesRepository.refresh()
         }
+        if (composer != null) composer.submit(sending = true, action = send) else viewModelScope.launch { send() }
     }
 
     fun onRetry(message: Message) {
@@ -280,6 +293,7 @@ class ConversationViewModel @Inject constructor(
         // row must never reach it — the ids point at a different table.
         if (message.isMms || message.incoming || message.status != MessageStatus.FAILED) return
         val body = message.body ?: return
+        if (composer?.schedules?.any { it.providerId == message.id } == true) return
         viewModelScope.launch {
             smsSender.discardFailed(message.id)
             smsSender.send(message.address, body)
@@ -316,10 +330,32 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
+    private suspend fun deletionRecipients(target: Long): List<String> {
+        val members = recipients.value?.takeIf { it.isNotEmpty() } ?: messagesRepository.recipients(target)
+        if (members.isNotEmpty()) return members
+        // Only a uniform SMS history identifies a peer on its own. An MMS sender
+        // may be one member of a group, with a different private conversation.
+        val rows = uiState.value.messages
+        if (rows.any { it.isMms || it.address.isBlank() }) return emptyList()
+        return rows.map { it.address }.distinct().takeIf { it.size == 1 }.orEmpty()
+    }
+
+    suspend fun hasSchedulesForDeletion(): Boolean {
+        val target = threadId.value ?: return false
+        return composer?.hasSchedulesForDeletion { deletionRecipients(target) } == true
+    }
+
     fun onDeleteConversation(onDeleted: () -> Unit) {
         val target = threadId.value ?: return
-        viewModelScope.launch {
-            if (messagesRepository.deleteThread(target)) onDeleted()
+        if (composer == null) {
+            viewModelScope.launch { if (messagesRepository.deleteThread(target)) onDeleted() }
+        } else {
+            val localOnly = composer.draft.ready && !uiState.value.loading && uiState.value.messages.isEmpty()
+            composer.delete(
+                recipients = { deletionRecipients(target) },
+                deleteThread = { localOnly || messagesRepository.deleteThread(target) },
+                done = onDeleted,
+            )
         }
     }
 }

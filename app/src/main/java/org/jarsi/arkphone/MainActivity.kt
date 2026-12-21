@@ -1,5 +1,6 @@
 package org.jarsi.arkphone
 
+import org.jarsi.arkphone.messaging.MessagingNavigator
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var missedCallNotifier: MissedCallNotifier
     @Inject lateinit var blockedCallNotifier: BlockedCallNotifier
     @Inject lateinit var smsRole: SmsRole
+    @Inject lateinit var navigator: MessagingNavigator
     @Inject lateinit var messagesRepository: MessagesRepository
 
     private val dialRequest = mutableStateOf<String?>(null)
@@ -125,6 +127,7 @@ class MainActivity : ComponentActivity() {
                         onRequestSmsPermission = {
                             smsPermissionLauncher.launch(Manifest.permission.READ_SMS)
                         },
+                        onOpenLocal = { navigator.openConversation(this, it, fromLocalRow = true) },
                         onOpenThread = { threadId ->
                             startActivity(ConversationActivity.intent(this, threadId))
                         },

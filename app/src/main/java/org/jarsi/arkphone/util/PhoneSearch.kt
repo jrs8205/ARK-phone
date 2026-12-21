@@ -3,7 +3,8 @@ package org.jarsi.arkphone.util
 import org.jarsi.arkphone.data.model.Contact
 
 /** Parse once for a list. A lone zero must never match an empty suffix. */
-internal class PhoneSearch(private val query: String) {
+internal class PhoneSearch(query: String) {
+    private val query = query.trim()
     private val digits = query.filter(Char::isDigit)
     private val withoutTrunk = digits.takeIf { it.length > 1 && it.startsWith('0') }?.drop(1)
 

@@ -1,5 +1,7 @@
 package org.jarsi.arkphone.backup
 
+import org.jarsi.arkphone.data.MessageDraft
+import org.jarsi.arkphone.data.ScheduledSms
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -873,5 +875,23 @@ class BackupStoreTest {
             listOf(call.copy(id = db.whatsAppCallDao().callsOnce().single().id)),
             db.whatsAppCallDao().callsOnce(),
         )
+    }
+
+    @Test
+    fun unsentMessagesStayOutOfFilesAndSurviveRestore() = runTest {
+        val dao = db.localMessages()
+        val draft = MessageDraft("x", listOf("123"), "private draft", 1)
+        val sms = ScheduledSms(
+            key = "x", address = "123", body = "private schedule", dueAt = 2000,
+            subscriptionId = 1, installation = "here", updatedAt = 1,
+        )
+        dao.save(draft)
+        dao.insert(sms)
+        val store = store(createDataStore())
+        val file = store.snapshot()
+        assertTrue("private" !in file.toJson().toString())
+        store.restore(file)
+        assertEquals(draft, dao.draft("x"))
+        assertEquals(sms, dao.get(sms.id))
     }
 }

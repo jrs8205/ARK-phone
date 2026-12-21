@@ -301,7 +301,7 @@ fun CallDetailContent(
                     }
                 }
             }
-            if (!uiState.contactPending && isContactNumber(uiState.number)) {
+            if (!uiState.contactPending && (uiState.contact != null || isContactNumber(uiState.number))) {
                 if (uiState.contact != null) {
                     val context = LocalContext.current
                     ConnectedApps(uiState.appActions) { context.openAppAction(contactActionIntent(it)) }

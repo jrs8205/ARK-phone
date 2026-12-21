@@ -182,4 +182,15 @@ class CallDetailContentTest {
         assertEquals(link.packageName, intent.`package`)
         assertEquals(link.uri, intent.data)
     }
+
+    @Test
+    fun slashNumberShowsEditAndRecognizedRowsOnly() {
+        val action = ContactAppAction(8, "vnd.android.cursor.item/vnd.example", "Chat with Alice")
+        setContent(uiState().copy(number = "030/1234567", contact = ContactMatch("Alice", null, 9), appActions = listOf(action)))
+        composeRule.onNodeWithText("Chat with Alice").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Open chat in").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
+        composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+    }
 }

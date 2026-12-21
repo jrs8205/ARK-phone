@@ -462,4 +462,30 @@ class ConversationViewModelTest {
             assertEquals(listOf(sms), state.selectedMessages)
         }
     }
+
+    @Test
+    fun refreshingSameNumberKeepsIdentityUntilLookupCompletes() = runTest {
+        val gate = CompletableDeferred<ContactMatch?>()
+        var calls = 0
+        val people = object : ContactsRepository by FakeContactsRepository() {
+            override suspend fun lookupContact(number: String) =
+                if (++calls == 1) ContactMatch("Alice", "photo", 9) else gate.await()
+        }
+        seedThread(3L, listOf(message(1, 1000)))
+        val model = viewModel(people = people)
+        model.open(3)
+        model.uiState.test {
+            advanceUntilIdle()
+            val before = expectMostRecentItem()
+            assertEquals(9L, before.contactId)
+            assertEquals("photo", before.photoUri)
+            model.refreshContact()
+            advanceUntilIdle()
+            expectNoEvents()
+            assertEquals(2, calls)
+            gate.complete(null)
+            advanceUntilIdle()
+            assertEquals(null, expectMostRecentItem().photoUri)
+        }
+    }
 }

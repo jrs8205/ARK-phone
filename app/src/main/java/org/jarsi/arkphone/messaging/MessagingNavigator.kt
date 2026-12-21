@@ -33,13 +33,16 @@ class MessagingNavigator @Inject constructor(
         numbers: List<String>,
         initialBody: String? = null,
         initialImage: Uri? = null,
+        fromLocalRow: Boolean = false,
     ) {
         // Contact cards hand over display formatting; the send side resolves
         // its provider thread from normalized numbers, so the opened thread
         // must come from the same set or the sent message lands in a
         // parallel conversation.
+        // Local rows already hold the provider's canonical addresses. A sender ID
+        // must never turn into a different thread via keypad-letter conversion.
         val recipients = numbers
-            .map(PhoneNumberUtils::normalizeNumber)
+            .map { if (fromLocalRow) it else PhoneNumberUtils.normalizeNumber(it) }
             .filter { it.isNotBlank() }
         if (recipients.isEmpty()) return
         scope.launch {

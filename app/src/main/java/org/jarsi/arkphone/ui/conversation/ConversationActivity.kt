@@ -22,9 +22,11 @@ import javax.inject.Inject
 class ConversationActivity : ComponentActivity() {
 
     companion object {
+        const val EXTRA_EDIT_ID = "org.jarsi.arkphone.extra.EDIT_ID"
         const val EXTRA_THREAD_ID = "org.jarsi.arkphone.extra.THREAD_ID"
         const val EXTRA_INITIAL_BODY = "org.jarsi.arkphone.extra.INITIAL_BODY"
         const val EXTRA_INITIAL_IMAGE = "org.jarsi.arkphone.extra.INITIAL_IMAGE"
+        private const val STATE_BODY_USED = "org.jarsi.arkphone.state.BODY_USED"
         private const val STATE_IMAGE_PENDING = "org.jarsi.arkphone.state.IMAGE_PENDING"
 
         fun intent(
@@ -55,7 +57,12 @@ class ConversationActivity : ComponentActivity() {
             finish()
             return
         }
-        viewModel.open(threadId)
+        val consumed = savedInstanceState?.getBoolean(STATE_BODY_USED) == true
+        viewModel.open(
+            threadId,
+            intent.getStringExtra(EXTRA_INITIAL_BODY).takeUnless { consumed },
+            intent.getStringExtra(EXTRA_EDIT_ID).takeIf { savedInstanceState == null },
+        )
         initialImage = IntentCompat.getParcelableExtra(intent, EXTRA_INITIAL_IMAGE, Uri::class.java)
         // After process death the ViewModel is new and has lost the shared
         // attachment; re-attach it unless the user already sent or removed it
@@ -68,7 +75,6 @@ class ConversationActivity : ComponentActivity() {
             ArkPhoneTheme {
                 ConversationScreen(
                     viewModel = viewModel,
-                    initialComposerText = intent.getStringExtra(EXTRA_INITIAL_BODY).orEmpty(),
                     onBack = ::finish,
                     onCall = { callRouter.placeCall(it) },
                     onOpenContact = { contactId ->
@@ -84,6 +90,8 @@ class ConversationActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        val editor = viewModel.composer?.draft
+        outState.putBoolean(STATE_BODY_USED, editor?.ready == true && editor.conflict == null)
         outState.putBoolean(
             STATE_IMAGE_PENDING,
             initialImage != null && viewModel.currentAttachment() == initialImage,

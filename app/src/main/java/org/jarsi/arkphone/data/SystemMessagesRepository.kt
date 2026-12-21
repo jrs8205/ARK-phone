@@ -60,10 +60,10 @@ class SystemMessagesRepository @Inject constructor(
                     // a conversation the list should show.
                     if (cursor.getLong(2) == 0L) continue
                     val recipientIds = cursor.getString(3).orEmpty()
-                        .split(' ').mapNotNull { it.toLongOrNull() }
+                        .split(' ').filter(String::isNotBlank).map { it.toLongOrNull() ?: -1L }
                     conversations += Conversation(
                         threadId = cursor.getLong(0),
-                        addresses = recipientIds.mapNotNull(::canonicalAddress),
+                        addresses = resolveAll(recipientIds),
                         snippet = cursor.getString(4)?.takeIf { it.isNotBlank() },
                         timestampMillis = cursor.getLong(1),
                         unread = cursor.getLong(0) in unreadThreads,
@@ -108,6 +108,11 @@ class SystemMessagesRepository @Inject constructor(
         }
         return ids
     }
+
+    // Never interpret a partially readable group as a single confirmed SMS recipient.
+    private fun resolveAll(ids: List<Long>): List<String> = runCatching {
+        ids.map { canonicalAddress(it)?.takeIf(String::isNotBlank) ?: return emptyList() }
+    }.getOrDefault(emptyList())
 
     private fun canonicalAddress(recipientId: Long): String? =
         context.contentResolver.query(
@@ -183,13 +188,13 @@ class SystemMessagesRepository @Inject constructor(
                 while (cursor.moveToNext()) {
                     if (cursor.getLong(0) == threadId) {
                         recipientIds = cursor.getString(3).orEmpty()
-                            .split(' ').mapNotNull { it.toLongOrNull() }
+                            .split(' ').filter(String::isNotBlank).map { it.toLongOrNull() ?: -1L }
                         break
                     }
                 }
             }
         }
-        recipientIds.mapNotNull(::canonicalAddress)
+        resolveAll(recipientIds)
     }
 
     override suspend fun markThreadRead(threadId: Long) {

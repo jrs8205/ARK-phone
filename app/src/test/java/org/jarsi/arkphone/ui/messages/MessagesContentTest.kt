@@ -308,4 +308,22 @@ class MessagesContentTest {
         val format = DateFormat.getTimeFormat(ApplicationProvider.getApplicationContext())
         composeRule.onNodeWithText(format.format(now)).assertIsDisplayed()
     }
+
+    @Test
+    fun draftOnlyOpensByRecipientsAndShowsClockAndDeleteWarning() {
+        var opened = emptyList<String>()
+        val draft = item(-1, snippet = ".").copy(hasDraft = true, hasSchedules = true)
+        var ui by mutableStateOf(MessagesUiState(loading = false, conversations = listOf(draft)))
+        composeRule.setContent {
+            MessagesContent(ui, {}, { error("local id sent to provider") }, {}, {},
+                onOpenLocal = { opened = it })
+        }
+        composeRule.onNodeWithText("Draft .").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Scheduled messages").assertExists()
+        composeRule.onNodeWithText("Matti").performClick()
+        assertEquals(draft.conversation.addresses, opened)
+        composeRule.runOnIdle { ui = ui.copy(selectedThreadIds = setOf(-1L)) }
+        composeRule.onNodeWithContentDescription("Delete").performClick()
+        composeRule.onNodeWithText("Scheduled messages will also be canceled.", substring = true).assertExists()
+    }
 }

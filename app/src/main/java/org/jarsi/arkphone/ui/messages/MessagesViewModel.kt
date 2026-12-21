@@ -4,24 +4,28 @@ import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.jarsi.arkphone.data.ContactsRepository
+import org.jarsi.arkphone.data.MessageOutbox
 import org.jarsi.arkphone.data.MessagesRepository
 import org.jarsi.arkphone.data.model.Contact
 import org.jarsi.arkphone.data.model.Conversation
 import org.jarsi.arkphone.messaging.MessageNotifier
+import org.jarsi.arkphone.messaging.ScheduleEngine
 import org.jarsi.arkphone.messaging.SmsRole
 import org.jarsi.arkphone.util.PermissionChecker
 import org.jarsi.arkphone.util.sameCaller
-import javax.inject.Inject
 
 /** One conversation row with its display identity resolved from contacts. */
 data class ConversationItem(
@@ -29,6 +33,9 @@ data class ConversationItem(
     val title: String,
     val photoUri: String?,
     val isGroup: Boolean,
+    val recipientKey: String = "",
+    val hasDraft: Boolean = false,
+    val hasSchedules: Boolean = false,
 )
 
 data class MessagesUiState(
@@ -51,6 +58,7 @@ internal fun conversationTitle(addresses: List<String>, contacts: List<Contact>)
 
 internal fun matchesConversationQuery(item: ConversationItem, query: String): Boolean {
     if (query.isBlank()) return true
+    if (item.hasDraft && item.conversation.snippet?.contains(query, ignoreCase = true) == true) return true
     if (item.title.contains(query, ignoreCase = true)) return true
     val queryDigits = query.filter { it.isDigit() }
     if (queryDigits.isEmpty()) return false
@@ -79,6 +87,8 @@ class MessagesViewModel @Inject constructor(
     private val permissionChecker: PermissionChecker,
     private val smsRole: SmsRole,
     private val messageNotifier: MessageNotifier,
+    private val outbox: MessageOutbox? = null,
+    private val engine: ScheduleEngine? = null,
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(hasSmsPermission())
@@ -94,16 +104,27 @@ class MessagesViewModel @Inject constructor(
     private val bodyMatchedThreadIds: Flow<Set<Long>> =
         query.mapLatest { repository.threadIdsMatchingBody(it) }
 
+    private val merger = ConversationMerger()
+    private val rows = if (outbox == null) {
+        repository.conversations().map { list ->
+            list.map { ConversationItem(it, "", null, it.addresses.size > 1) }
+        }
+    } else {
+        combine(repository.conversations(), outbox.dao.drafts(), outbox.dao.schedules()) { threads, drafts, scheduled ->
+            merger.merge(threads, drafts, scheduled, outbox.region.countryIso())
+        }.flowOn(outbox.io)
+    }
+
     val uiState: StateFlow<MessagesUiState> = combine(
-        repository.conversations(),
+        rows,
         contactsRepository.contacts(),
         query,
         access,
         bodyMatchedThreadIds,
     ) { conversations, contacts, query, (hasPermission, roleHeld, sel), bodyMatches ->
-        val items = conversations.map { conversation ->
-            ConversationItem(
-                conversation = conversation,
+        val items = conversations.map { item ->
+            val conversation = item.conversation
+            item.copy(
                 title = conversationTitle(conversation.addresses, contacts),
                 photoUri = singleContactPhoto(conversation.addresses, contacts),
                 isGroup = conversation.addresses.size > 1,
@@ -118,7 +139,7 @@ class MessagesViewModel @Inject constructor(
             hasReadSmsPermission = hasPermission,
             isDefaultSmsApp = roleHeld,
             selectedThreadIds = sel.filterTo(mutableSetOf()) { id ->
-                conversations.any { it.threadId == id }
+                conversations.any { it.conversation.threadId == id }
             },
         )
     }.stateIn(
@@ -153,16 +174,18 @@ class MessagesViewModel @Inject constructor(
     }
 
     fun onDeleteSelected() {
-        val targets = selected.value
+        val targets = uiState.value.conversations.filter { it.conversation.threadId in selected.value }
         if (targets.isEmpty()) return
-        viewModelScope.launch {
-            targets.forEach {
+        (outbox?.scope ?: viewModelScope).launch {
+            targets.forEach { item ->
+                val id = item.conversation.threadId
                 // The conversation screen was never opened, so nothing else
                 // ever cancels a deleted thread's notification. A failed
                 // delete keeps it: the unread messages still exist.
-                if (repository.deleteThread(it)) {
-                    messageNotifier.cancelThread(it)
-                }
+                val deleted = engine?.delete(item.recipientKey) {
+                    id < 0 || repository.deleteThread(id)
+                } ?: repository.deleteThread(id)
+                if (deleted && id >= 0) messageNotifier.cancelThread(id)
             }
             selected.value = emptySet()
             repository.refresh()

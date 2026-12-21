@@ -79,14 +79,16 @@ interface ArkLinkDao {
 }
 
 @Database(
-    entities = [WhatsAppCallEntity::class, ArkLinkEntity::class],
-    version = 3,
+    entities = [WhatsAppCallEntity::class, ArkLinkEntity::class, MessageDraft::class, ScheduledSms::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class ArkPhoneDatabase : RoomDatabase() {
     abstract fun whatsAppCallDao(): WhatsAppCallDao
 
     abstract fun arkLinkDao(): ArkLinkDao
+
+    abstract fun localMessages(): LocalMessageDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -112,5 +114,26 @@ abstract class ArkPhoneDatabase : RoomDatabase() {
                 )
             }
         }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE message_drafts (
+                        `key` TEXT NOT NULL PRIMARY KEY, addresses TEXT NOT NULL, body TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL, token TEXT NOT NULL)""",
+                )
+                db.execSQL(
+                    """CREATE TABLE scheduled_messages (
+                        `key` TEXT NOT NULL, address TEXT NOT NULL, body TEXT NOT NULL,
+                        dueAt INTEGER NOT NULL, subscriptionId INTEGER NOT NULL, installation TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL, id TEXT NOT NULL PRIMARY KEY, revision INTEGER NOT NULL,
+                        state TEXT NOT NULL, providerId INTEGER, remainingParts TEXT NOT NULL)""",
+                )
+                db.execSQL("CREATE INDEX index_scheduled_messages_key ON scheduled_messages (`key`)")
+                db.execSQL("CREATE INDEX index_scheduled_messages_state_dueAt ON scheduled_messages (state, dueAt)")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

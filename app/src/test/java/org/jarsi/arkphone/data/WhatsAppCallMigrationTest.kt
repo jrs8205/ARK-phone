@@ -52,7 +52,7 @@ class WhatsAppCallMigrationTest {
     fun migrationKeepsOldRowsWithThePersonalPackageDefault() = runTest {
         createVersion1Database()
         val db = Room.databaseBuilder(context, ArkPhoneDatabase::class.java, DB_NAME)
-            .addMigrations(ArkPhoneDatabase.MIGRATION_1_2, ArkPhoneDatabase.MIGRATION_2_3)
+            .addMigrations(*ArkPhoneDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
@@ -69,7 +69,7 @@ class WhatsAppCallMigrationTest {
     fun migratedDatabaseAcceptsNewRowsWithABusinessPackage() = runTest {
         createVersion1Database()
         val db = Room.databaseBuilder(context, ArkPhoneDatabase::class.java, DB_NAME)
-            .addMigrations(ArkPhoneDatabase.MIGRATION_1_2, ArkPhoneDatabase.MIGRATION_2_3)
+            .addMigrations(*ArkPhoneDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {

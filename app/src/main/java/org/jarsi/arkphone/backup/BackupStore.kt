@@ -31,7 +31,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Everything the app owns, in and out of one [BackupSnapshot]. Preferences
+ * The portable data, in and out of one [BackupSnapshot]. Preferences
  * travel generically (name, type, value); [BackupSanitizer] decides on the
  * way back in what the app could have written itself.
  */
@@ -239,6 +239,11 @@ class BackupStore(
     }
 
     companion object {
+        // Keep snapshot() and replaceTables() limited to the exported tables.
+        // MessageMigrationTest checks these sets against the actual SQLite schema.
+        val EXPORTED_TABLES = setOf("ark_links", "whatsapp_calls")
+        val LOCAL_TABLES = setOf("message_drafts", "scheduled_messages")
+
         /**
          * This phone's push registration. Restoring another phone's token
          * would keep the worker waking that phone instead of this one.

@@ -19,7 +19,7 @@ import org.jarsi.arkphone.util.isContactNumber
 
 @Composable
 internal fun ContactMenuItem(number: String?, contactId: Long?, lookupKey: String?, dismiss: () -> Unit) {
-    if (number == null || !isContactNumber(number)) return
+    if (contactId == null && !isContactNumber(number)) return
     val context = LocalContext.current
     val haptics = rememberHaptics()
     DropdownMenuItem(

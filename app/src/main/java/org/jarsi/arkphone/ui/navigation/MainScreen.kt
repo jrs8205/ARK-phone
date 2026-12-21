@@ -56,6 +56,7 @@ fun MainScreen(
     messagesRequested: Boolean = false,
     onMessagesRequestConsumed: () -> Unit = {},
     onVoicemail: () -> Unit = {},
+    onOpenLocal: (List<String>) -> Unit = {},
     onOpenThread: (Long) -> Unit = {},
     onNewMessage: () -> Unit = {},
     onRequestSmsPermission: () -> Unit = {},
@@ -99,6 +100,7 @@ fun MainScreen(
                     onVoicemail = onVoicemail,
                 )
                 MainTab.MESSAGES -> MessagesScreen(
+                    onOpenLocal = onOpenLocal,
                     onOpenThread = onOpenThread,
                     onNewMessage = onNewMessage,
                     onRequestPermission = onRequestSmsPermission,

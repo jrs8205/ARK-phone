@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -77,7 +79,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +92,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.data.ScheduledSms
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
 import org.jarsi.arkphone.ui.components.ContactAvatar
@@ -103,12 +108,14 @@ fun ConversationScreen(
     onCall: (String) -> Unit,
     onOpenContact: (Long) -> Unit,
     onRetryDownload: (Long) -> Unit = {},
-    initialComposerText: String = "",
 ) {
+    val composer = requireNotNull(viewModel.composer)
+    var schedule by rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<ScheduledSms?>(null) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshContact()
-        onPauseOrDispose { }
+        onPauseOrDispose { composer.draft.flush() }
     }
     val context = LocalContext.current
     LaunchedEffect(uiState.messages.size, uiState.messages.lastOrNull()?.id) {
@@ -117,13 +124,32 @@ fun ConversationScreen(
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri -> uri?.let(viewModel::onAttachImage) }
+    ScheduleDialogs(composer, schedule, selected) {
+        schedule = false
+        selected = null
+    }
+    val scheduled = composer.schedules
+    val linked = scheduled.filter { it.providerId != null }.associateBy { it.providerId }
     ConversationContent(
-        uiState = uiState,
+        uiState = uiState.copy(messages = uiState.messages.filterNot { message ->
+            val owner = linked[message.id]
+            !message.isMms && !message.incoming && owner != null && message.body == owner.body &&
+                message.subscriptionId == owner.subscriptionId
+        }),
+        editor = composer.draft,
+        scheduled = scheduled,
+        exact = composer.exact,
+        onScheduledClick = { selected = it },
+        onSchedule = {
+            if (composer.eligible && uiState.attachedImageUri == null) schedule = true
+            else Toast.makeText(context, R.string.schedule_only_text, Toast.LENGTH_SHORT).show()
+        },
         onBack = onBack,
         onCall = { uiState.address?.let(onCall) },
         onOpenContact = { uiState.contactId?.let(onOpenContact) },
         onToggleBlocked = viewModel::onToggleBlocked,
         onDeleteConversation = { viewModel.onDeleteConversation(onBack) },
+        checkSchedulesOnDelete = viewModel::hasSchedulesForDeletion,
         onSendText = viewModel::onSendText,
         onRetry = viewModel::onRetry,
         onRetryDownload = onRetryDownload,
@@ -147,7 +173,6 @@ fun ConversationScreen(
                 if (url.startsWith("mailto:")) Intent.ACTION_SENDTO else Intent.ACTION_VIEW
             runCatching { context.startActivity(Intent(action, url.toUri())) }
         },
-        initialComposerText = initialComposerText,
     )
 }
 
@@ -172,6 +197,12 @@ fun ConversationContent(
     onCallNumber: (String) -> Unit = {},
     onOpenLink: (String) -> Unit = {},
     initialComposerText: String = "",
+    editor: DraftEditor? = null,
+    scheduled: List<ScheduledSms> = emptyList(),
+    exact: Boolean = true,
+    onScheduledClick: (ScheduledSms) -> Unit = {},
+    onSchedule: () -> Unit = {},
+    checkSchedulesOnDelete: suspend () -> Boolean = { false },
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -181,8 +212,9 @@ fun ConversationContent(
     val listState = rememberLazyListState()
     val times = rememberMessageTimes()
     val rows = uiState.rows
-    LaunchedEffect(rows.size) {
-        if (rows.isNotEmpty()) listState.scrollToItem(rows.lastIndex)
+    LaunchedEffect(rows.size, scheduled.size) {
+        val total = rows.size + scheduled.size
+        if (total > 0) listState.scrollToItem(total - 1)
     }
     BackHandler(enabled = uiState.selectionActive) { onClearSelection() }
     Scaffold(
@@ -220,12 +252,14 @@ fun ConversationContent(
         },
         bottomBar = {
             ComposerRow(
-                enabled = (uiState.address != null || uiState.isGroup) && uiState.canSend,
+                enabledForThread = (uiState.address != null || uiState.isGroup) && uiState.canSend,
                 attachedImageUri = uiState.attachedImageUri,
                 onSendText = onSendText,
                 onPickImage = onPickImage,
                 onRemoveAttachment = onRemoveAttachment,
                 initialText = initialComposerText,
+                editor = editor,
+                onSchedule = onSchedule,
             )
         },
     ) { padding ->
@@ -268,6 +302,9 @@ fun ConversationContent(
                         },
                     )
                 }
+            }
+            items(scheduled, key = { "schedule-${it.id}" }) { sms ->
+                ScheduledBubble(sms, times.time(sms.dueAt), exact, !uiState.selectionActive) { onScheduledClick(sms) }
             }
         }
     }
@@ -335,12 +372,20 @@ fun ConversationContent(
         )
     }
     if (confirmDelete) {
+        var hasSchedules by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(scheduled.isNotEmpty(), uiState.loading) {
+            hasSchedules = scheduled.isNotEmpty() || checkSchedulesOnDelete()
+        }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(stringResource(R.string.conversation_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.conversation_delete_confirm_text)) },
+            text = {
+                val message = stringResource(R.string.conversation_delete_confirm_text)
+                Text(if (hasSchedules != true) message else message + "\n" + stringResource(R.string.schedule_delete_warning))
+            },
             confirmButton = {
                 TextButton(
+                    enabled = hasSchedules != null,
                     onClick = {
                         confirmDelete = false
                         onDeleteConversation()
@@ -469,14 +514,18 @@ internal val ComposerAttachIcon get() = Icons.Filled.AddPhotoAlternate
 
 @Composable
 private fun ComposerRow(
-    enabled: Boolean,
+    enabledForThread: Boolean,
     attachedImageUri: String?,
     onSendText: (String) -> Unit,
     onPickImage: () -> Unit,
     onRemoveAttachment: () -> Unit,
     initialText: String = "",
+    editor: DraftEditor?,
+    onSchedule: () -> Unit,
 ) {
-    var text by rememberSaveable { mutableStateOf(initialText) }
+    var local by remember { mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length))) }
+    val field = editor?.value ?: local
+    val enabled = enabledForThread && (editor == null || (editor.ready && editor.conflict == null))
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -520,8 +569,8 @@ private fun ComposerRow(
             }
             OutlinedTextField(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                value = text,
-                onValueChange = { text = it },
+                value = field,
+                onValueChange = { if (editor == null) local = it else editor.change(it) },
                 enabled = enabled,
                 placeholder = { Text(stringResource(R.string.message_compose_hint)) },
                 shape = RoundedCornerShape(24.dp),
@@ -530,19 +579,25 @@ private fun ComposerRow(
                     .weight(1f)
                     .testTag("composer_input"),
             )
-            IconButton(
-                onClick = {
-                    onSendText(text)
-                    text = ""
-                },
-                enabled = enabled && (text.isNotBlank() || attachedImageUri != null),
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .testTag("composer_send"),
+            val canSend = enabled && editor?.busy != true && (field.text.isNotBlank() || attachedImageUri != null)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(start = 8.dp).size(48.dp)
+                    .combinedClickable(
+                        enabled = canSend,
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onLongClickLabel = stringResource(R.string.schedule_message),
+                        onLongClick = onSchedule,
+                        onClick = {
+                            onSendText(field.text)
+                            if (editor == null) local = TextFieldValue()
+                        },
+                    ).testTag("composer_send"),
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Send,
                     contentDescription = stringResource(R.string.message_send),
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canSend) 1f else 0.38f),
                 )
             }
         }

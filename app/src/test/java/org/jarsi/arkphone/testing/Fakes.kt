@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.testing
 
+import org.jarsi.arkphone.data.ScheduledSms
 import android.telecom.PhoneAccountHandle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -284,6 +285,13 @@ class FakeSmsSender : org.jarsi.arkphone.messaging.SmsSender {
     override suspend fun send(address: String, body: String): android.net.Uri? {
         sent += address to body
         return null
+    }
+    override suspend fun sendScheduled(
+        row: ScheduledSms,
+        prepare: suspend (Long, Int) -> Unit,
+    ) {
+        prepare(42, 1)
+        sent += row.address to row.body
     }
     override suspend fun discardFailed(messageId: Long) {
         discarded += messageId

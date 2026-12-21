@@ -119,4 +119,44 @@ class LocalesTest {
             }
         }
     }
+
+    @Test
+    fun draftAndSchedulingLabelsAreLocalized() {
+        val labels = listOf(
+            R.string.draft_label,
+            R.string.draft_conflict,
+            R.string.draft_keep,
+            R.string.draft_shared,
+            R.string.draft_unsent,
+            R.string.schedule_message,
+            R.string.schedule_only_text,
+            R.string.schedule_access,
+            R.string.schedule_open,
+            R.string.schedule_time,
+            R.string.schedule_past,
+            R.string.schedule_sends,
+            R.string.schedule_now,
+            R.string.schedule_edit,
+            R.string.schedule_cancel,
+            R.string.schedule_not_sent,
+            R.string.schedule_unknown,
+            R.string.schedule_again,
+            R.string.schedule_restore,
+            R.string.schedule_delete_warning,
+            R.string.schedule_sim,
+            R.string.schedule_clock,
+            R.string.schedule_error,
+            R.string.draft_error,
+            R.string.schedule_confirm,
+        )
+        for (id in labels) {
+            val english = stringIn("en", id, "08:00")
+            for (tag in supported.filter { it != "en" }) {
+                val value = stringIn(tag, id, "08:00")
+                assertTrue(value.isNotBlank())
+                assertNotEquals("English fallback for $tag", english, value)
+                if (id == R.string.schedule_sends) assertTrue(value.contains("08:00"))
+            }
+        }
+    }
 }

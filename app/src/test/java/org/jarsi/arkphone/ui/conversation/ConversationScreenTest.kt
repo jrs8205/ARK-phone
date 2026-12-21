@@ -1,5 +1,7 @@
 package org.jarsi.arkphone.ui.conversation
 
+import org.jarsi.arkphone.data.ScheduledSms
+import org.jarsi.arkphone.data.ScheduleState
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.ContentUris
@@ -17,6 +19,16 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import kotlinx.coroutines.*
+import org.jarsi.arkphone.data.ArkPhoneDatabase
+import org.jarsi.arkphone.data.MessageOutbox
+import org.jarsi.arkphone.messaging.AndroidScheduleDevice
+import org.jarsi.arkphone.messaging.ScheduleEngine
+import org.jarsi.arkphone.messaging.SmsSender
+import org.jarsi.arkphone.testing.*
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -608,5 +620,115 @@ class ConversationScreenTest {
             .fetchSemanticsNode().boundsInRoot
         assertTrue(timeBounds(1000).right < middle)
         assertTrue(timeBounds(61000).left > middle)
+    }
+
+    @Test
+    fun longPressRequestsSchedulingAndNeverAlsoSends() {
+        var scheduled = false
+        composeRule.setContent {
+            ConversationContent(ConversationUiState(loading = false, address = "12345"), {}, {}, {}, {}, {},
+                onSendText = { error("long press also sent") },
+                onSchedule = { scheduled = true }, initialComposerText = ".")
+        }
+        composeRule.onNodeWithTag("composer_send").performTouchInput { longClick() }
+        composeRule.runOnIdle { org.junit.Assert.assertTrue(scheduled) }
+    }
+
+    @Test
+    fun unknownIsActionableAndDeletionWarnsAboutScheduledMessages() {
+        val row = ScheduledSms(
+            "key", "12345", "uncertain", 2_000, 7, "here", 1,
+            state = ScheduleState.UNKNOWN,
+        )
+        var opened = false
+        composeRule.setContent {
+            ConversationContent(ConversationUiState(loading = false, address = "12345"), {}, {}, {}, {}, {},
+                scheduled = listOf(row), onScheduledClick = { opened = it == row })
+        }
+        composeRule.onNodeWithText("This message may not have been sent").performClick()
+        composeRule.runOnIdle { org.junit.Assert.assertTrue(opened) }
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Delete conversation").performClick()
+        composeRule.onNodeWithText("Scheduled messages will also be canceled.", substring = true).assertExists()
+    }
+
+    @Test
+    fun focusedComposerAcceptsTheNextMessageThroughoutASuspendedSend() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(app, ArkPhoneDatabase::class.java).allowMainThreadQueries().build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val store = MessageOutbox(db, { "FI" }, { 42L }, scope, Dispatchers.IO)
+        val role = FakeSmsRole(true)
+        val sims = FakeSimRepository()
+        val device = AndroidScheduleDevice(app, FakePermissionChecker(), role, sims)
+        val entered = CompletableDeferred<String>()
+        val release = CompletableDeferred<Unit>()
+        val sender = object : SmsSender by FakeSmsSender() {
+            override suspend fun send(address: String, body: String): android.net.Uri {
+                entered.complete(body)
+                release.await()
+                return android.content.ContentUris.withAppendedId(android.provider.Telephony.Sms.CONTENT_URI, 42)
+            }
+        }
+        val composer = MessageComposer(store, ScheduleEngine(store, sender, device), device, sims)
+        val repo = FakeMessagesRepository()
+        repo.recipientsByThread[3L] = listOf("0401234567")
+        val model = ConversationViewModel(repo, FakeContactsRepository(), FakeBlockedNumbersRepository(),
+            sender, FakeMmsSender(), role, FakeMessageSharer(), FakeMessageNotifier(), composer)
+        try {
+            composeRule.runOnUiThread { model.open(3L) }
+            composeRule.setContent { ConversationScreen(model, {}, {}, {}) }
+            composeRule.waitUntil(5_000) { composer.draft.ready && !model.uiState.value.loading }
+            val field = composeRule.onNodeWithTag("composer_input")
+            val send = composeRule.onNodeWithTag("composer_send")
+            field.performClick().performTextInput("first")
+            field.assertIsFocused()
+            send.performClick()
+            composeRule.waitUntil(5_000) { entered.isCompleted }
+            assertEquals("first", runBlocking { entered.await() })
+            field.assertIsEnabled().assertIsFocused().performTextInput("next")
+            field.assertTextContains("next")
+            send.assertIsNotEnabled()
+            release.complete(Unit)
+            composeRule.waitUntil(5_000) { !composer.draft.busy }
+            field.assertIsEnabled().assertIsFocused().assertTextContains("next")
+            send.assertIsEnabled()
+            composeRule.runOnIdle { composer.draft.flush() }
+            val stored = scope.async(Dispatchers.IO) {
+                store.locked { store.dao.draft(composer.draft.key)?.body }
+            }
+            composeRule.waitUntil(5_000) {
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                stored.isCompleted
+            }
+            assertEquals("next", runBlocking { stored.await() })
+        } finally {
+            release.complete(Unit)
+            model.viewModelScope.cancel()
+            scope.cancel()
+            db.close()
+        }
+    }
+
+    @Test
+    fun aFutureMessageShowsTheAccessRequirementWhenAlarmsAreUnavailable() {
+        val row = ScheduledSms("key", "12345", "later", 20_000, 7, "here", 1)
+        composeRule.setContent {
+            ConversationContent(ConversationUiState(loading = false, address = "12345"), {}, {}, {}, {}, {},
+                scheduled = listOf(row), exact = false)
+        }
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        composeRule.onNodeWithText(context.getString(org.jarsi.arkphone.R.string.schedule_access)).assertExists()
+    }
+
+    @Test
+    fun deletionWarningWaitsForLocalSchedulesEvenBeforeBubblesLoad() {
+        composeRule.setContent {
+            ConversationContent(ConversationUiState(loading = false), {}, {}, {}, {}, {},
+                checkSchedulesOnDelete = { true })
+        }
+        composeRule.onNodeWithContentDescription("More options").performClick()
+        composeRule.onNodeWithText("Delete conversation").performClick()
+        composeRule.onNodeWithText("Scheduled messages will also be canceled.", substring = true).assertExists()
     }
 }

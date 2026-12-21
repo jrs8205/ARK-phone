@@ -1,5 +1,7 @@
 package org.jarsi.arkphone.di
 
+import org.jarsi.arkphone.messaging.AndroidScheduleDevice
+import org.jarsi.arkphone.messaging.ScheduleDevice
 import android.content.Context
 import android.os.Build
 import android.telephony.PhoneNumberUtils
@@ -242,6 +244,11 @@ abstract class AppModule {
     abstract fun bindSmsSender(impl: AndroidSmsSender): SmsSender
 
     @Binds
+    abstract fun scheduleDevice(
+        impl: AndroidScheduleDevice,
+    ): ScheduleDevice
+
+    @Binds
     @Singleton
     abstract fun bindMessageNotifier(impl: AndroidMessageNotifier): MessageNotifier
 
@@ -301,7 +308,7 @@ abstract class AppModule {
         @Singleton
         fun provideDatabase(@ApplicationContext context: Context): ArkPhoneDatabase =
             Room.databaseBuilder(context, ArkPhoneDatabase::class.java, "arkphone.db")
-                .addMigrations(ArkPhoneDatabase.MIGRATION_1_2, ArkPhoneDatabase.MIGRATION_2_3)
+                .addMigrations(*ArkPhoneDatabase.MIGRATIONS)
                 .build()
 
         @Provides

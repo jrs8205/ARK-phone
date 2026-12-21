@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Edit
@@ -45,6 +46,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -66,6 +70,7 @@ fun MessagesScreen(
     onNewMessage: () -> Unit,
     onRequestPermission: () -> Unit,
     onRequestSmsRole: () -> Unit = {},
+    onOpenLocal: (List<String>) -> Unit = {},
 ) {
     val viewModel: MessagesViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -78,6 +83,7 @@ fun MessagesScreen(
         uiState = uiState,
         onQueryChange = viewModel::onQueryChange,
         onOpenThread = onOpenThread,
+        onOpenLocal = onOpenLocal,
         onNewMessage = onNewMessage,
         onRequestPermission = onRequestPermission,
         onRequestSmsRole = onRequestSmsRole,
@@ -97,6 +103,7 @@ fun MessagesContent(
     onNewMessage: () -> Unit,
     onRequestPermission: () -> Unit,
     onRequestSmsRole: () -> Unit = {},
+    onOpenLocal: (List<String>) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onToggleSelection: (Long) -> Unit = {},
     onSelectAll: () -> Unit = {},
@@ -218,6 +225,8 @@ fun MessagesContent(
                                 onClick = {
                                     if (uiState.selectionActive) {
                                         onToggleSelection(threadId)
+                                    } else if (threadId < 0) {
+                                        onOpenLocal(item.conversation.addresses)
                                     } else {
                                         onOpenThread(threadId)
                                     }
@@ -251,7 +260,11 @@ fun MessagesContent(
                 Text(pluralStringResource(R.plurals.conversations_delete_confirm_title, count, count))
             },
             text = {
-                Text(pluralStringResource(R.plurals.conversations_delete_confirm_text, count, count))
+                val message = pluralStringResource(R.plurals.conversations_delete_confirm_text, count, count)
+                val warn = uiState.conversations.any {
+                    it.conversation.threadId in uiState.selectedThreadIds && it.hasSchedules
+                }
+                Text(if (warn) message + "\n" + stringResource(R.string.schedule_delete_warning) else message)
             },
             confirmButton = {
                 TextButton(
@@ -347,7 +360,15 @@ private fun ConversationRow(
             supportingContent = {
                 conversation.snippet?.let { snippet ->
                     Text(
-                        text = snippet,
+                        text = buildAnnotatedString {
+                            if (item.hasDraft) {
+                                withStyle(SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)) {
+                                    append(stringResource(R.string.draft_label))
+                                }
+                                append(" ")
+                            }
+                            append(snippet)
+                        },
                         maxLines = 1,
                         fontWeight = if (conversation.unread) FontWeight.Bold else null,
                     )
@@ -359,6 +380,10 @@ private fun ConversationRow(
                         text = timestamp,
                         style = MaterialTheme.typography.labelSmall,
                     )
+                    if (item.hasSchedules) {
+                        Icon(Icons.Filled.Schedule, stringResource(R.string.schedule_clock),
+                            modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
                     if (conversation.unread) {
                         Box(
                             modifier = Modifier

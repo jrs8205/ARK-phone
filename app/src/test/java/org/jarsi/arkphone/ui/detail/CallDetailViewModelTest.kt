@@ -229,4 +229,47 @@ class CallDetailViewModelTest {
             assertEquals("Second", expectMostRecentItem().displayName)
         }
     }
+
+    @Test
+    fun refreshingSameNumberKeepsIdentityUntilLookupCompletes() = runTest {
+        val gate = CompletableDeferred<ContactMatch?>()
+        var calls = 0
+        val people = object : ContactsRepository by FakeContactsRepository() {
+            override suspend fun lookupContact(number: String) =
+                if (++calls == 1) ContactMatch("Alice", "photo", 9) else gate.await()
+        }
+        val model = CallDetailViewModel(
+            FakeCallLogRepository(), people, FakeBlockedNumbersRepository(),
+            FakeWhatsAppCallLogRepository(), FakeSimAccountRepository(),
+        )
+        model.setNumber("12345")
+        model.uiState.test {
+            advanceUntilIdle()
+            val before = expectMostRecentItem()
+            assertEquals(9L, before.contact?.contactId)
+            assertEquals("photo", before.photoUri)
+            model.setNumber("12345")
+            advanceUntilIdle()
+            expectNoEvents()
+            assertEquals(2, calls)
+            gate.complete(null)
+            advanceUntilIdle()
+            assertEquals(null, expectMostRecentItem().photoUri)
+        }
+    }
+
+    @Test
+    fun storedSlashNumberStillLooksUpContact() = runTest {
+        val contacts = FakeContactsRepository()
+        contacts.matchesByNumber["030/1234567"] = ContactMatch("Alice", "photo", 9)
+        val model = CallDetailViewModel(
+            FakeCallLogRepository(), contacts, FakeBlockedNumbersRepository(),
+            FakeWhatsAppCallLogRepository(), FakeSimAccountRepository(),
+        )
+        model.setNumber("030/1234567")
+        model.uiState.test {
+            advanceUntilIdle()
+            assertEquals("Alice", expectMostRecentItem().displayName)
+        }
+    }
 }

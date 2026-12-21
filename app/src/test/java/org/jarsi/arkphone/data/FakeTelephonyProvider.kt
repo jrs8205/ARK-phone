@@ -72,13 +72,19 @@ class FakeTelephonyProvider : ContentProvider() {
                 cursor
             }
             uri == Telephony.Sms.CONTENT_URI -> {
-                val threadIdArg = selectionArgs?.firstOrNull()?.toLongOrNull()
+                val outboxLookup = selection?.startsWith("address = ?") == true
+                val threadIdArg = if (outboxLookup) null else selectionArgs?.firstOrNull()?.toLongOrNull()
                 val unreadOnly = selection?.contains("read = 0") == true
                 // The projection is honored like the real provider does.
                 val columns = projection
                     ?: arrayOf("_id", "thread_id", "address", "body", "date", "type", "status", "read", "sub_id")
                 val cursor = MatrixCursor(columns)
                 smsRows
+                    .filter { row ->
+                        !outboxLookup || selection!!.split(" AND ").map { condition ->
+                            row.getAsString(condition.substringBefore(" = ?"))
+                        } == selectionArgs?.toList()
+                    }
                     .filter { threadIdArg == null || it.getAsLong(Telephony.Sms.THREAD_ID) == threadIdArg }
                     .filter { !unreadOnly || it.getAsInteger(Telephony.Sms.READ) == 0 }
                     .sortedBy { it.getAsLong(Telephony.Sms.DATE) }
