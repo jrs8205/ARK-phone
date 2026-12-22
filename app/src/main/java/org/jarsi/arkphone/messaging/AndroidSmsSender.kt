@@ -25,6 +25,11 @@ class AndroidSmsSender @Inject constructor(
         runCatching { submit(address, body, defaultMessagingSubscriptionId()) }.getOrNull()
     }
 
+    override suspend fun send(address: String, body: String, subscriptionId: Int): Uri? =
+        withContext(ioDispatcher) {
+            runCatching { submit(address, body, subscriptionId) }.getOrNull()
+        }
+
     override suspend fun sendScheduled(row: ScheduledSms, prepare: suspend (Long, Int) -> Unit) {
         require(row.subscriptionId >= 0)
         withContext(ioDispatcher) { submit(row.address, row.body, row.subscriptionId, row, prepare) }

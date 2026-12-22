@@ -37,6 +37,16 @@ class AndroidMmsSenderTest {
     private lateinit var provider: FakeTelephonyProvider
     private lateinit var sender: AndroidMmsSender
 
+    @Test
+    fun readsThePictureLimitFromTheSelectedCarrier() {
+        val carrier = context.getSystemService(android.telephony.CarrierConfigManager::class.java)
+        org.robolectric.Shadows.shadowOf(carrier).setConfigForSubId(8, android.os.PersistableBundle().apply {
+            putInt(android.telephony.CarrierConfigManager.KEY_MMS_MAX_MESSAGE_SIZE_INT, 51000)
+        })
+        assertEquals(51000, sender.maxMessageBytes(8))
+        assertEquals(300 * 1024, sender.maxMessageBytes(9))
+    }
+
     @Before
     fun setUp() {
         provider = ContentProviderController.of(FakeTelephonyProvider())

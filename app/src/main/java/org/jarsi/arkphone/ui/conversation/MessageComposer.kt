@@ -15,8 +15,6 @@ import org.jarsi.arkphone.data.SimRepository
 import org.jarsi.arkphone.data.model.SimCard
 import org.jarsi.arkphone.messaging.ScheduleDevice
 import org.jarsi.arkphone.messaging.ScheduleEngine
-import org.jarsi.arkphone.messaging.defaultMessagingSubscriptionId
-import org.jarsi.arkphone.messaging.scheduleSim
 import org.jarsi.arkphone.util.isContactNumber
 
 /** Activity-scoped through the conversation ViewModel. No Context or URI is saved with a draft. */
@@ -24,8 +22,9 @@ class MessageComposer @Inject constructor(
     private val store: MessageOutbox,
     private val engine: ScheduleEngine,
     private val device: ScheduleDevice,
-    private val simRepository: SimRepository,
+    simRepository: SimRepository,
 ) {
+    internal val sims = ConversationSims(simRepository, store.io)
     val draft = DraftEditor(store)
     var schedules by mutableStateOf(emptyList<ScheduledSms>())
         private set
@@ -33,6 +32,7 @@ class MessageComposer @Inject constructor(
         private set
     var editRequest by mutableStateOf<ScheduledSms?>(null)
     var error by mutableStateOf<Int?>(null)
+    internal var latestSubscription: Int? = null
     private var recipient: String? = null
     val eligible get() = isContactNumber(recipient)
 
@@ -53,14 +53,15 @@ class MessageComposer @Inject constructor(
         draft.resume()
     }
 
-    suspend fun choices(old: ScheduledSms?): Pair<List<SimCard>, Int?> = withContext(store.io) {
-        val active = simRepository.activeSims().filter { it.subscriptionId >= 0 }
+    suspend fun choices(old: ScheduledSms?): Pair<List<SimCard>, Int?> {
+        sims.refresh(latestSubscription)
+        val active = sims.cards
         val selected = when {
-            old == null -> scheduleSim(active, defaultMessagingSubscriptionId())
-            old.installation != device.installation() || old.state == ScheduleState.RESTORED -> null
+            old == null -> sims.selected
+            old.state == ScheduleState.RESTORED || old.installation != withContext(store.io) { device.installation() } -> null
             else -> old.subscriptionId.takeIf { id -> active.any { it.subscriptionId == id } }
         }
-        active to selected
+        return active to selected
     }
 
     fun submit(sending: Boolean = false, failure: Int = R.string.schedule_error, action: suspend () -> Unit) {

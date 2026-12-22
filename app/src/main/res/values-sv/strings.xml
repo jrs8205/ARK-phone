@@ -363,4 +363,17 @@
     <string name="conversation_delete_failed">Det gick inte att ta bort konversationen.</string>
     <string name="shortcut_search">Sök</string>
     <string name="imei_slot">IMEI %1$d</string>
+    <string name="copy_code">Kopiera kod</string>
+    <string name="code_copied">Koden har kopierats</string>
+    <plurals name="sms_remaining">
+        <item quantity="one">%1$d tecken kvar.</item>
+        <item quantity="other">%1$d tecken kvar.</item>
+    </plurals>
+    <plurals name="sms_parts">
+        <item quantity="one">Meddelandet har %1$d del.</item>
+        <item quantity="other">Meddelandet har %1$d delar.</item>
+    </plurals>
+    <string name="take_photo">Ta ett foto</string>
+    <string name="choose_picture">Välj en bild</string>
+    <string name="imei_sms_role">ARK-telefon kan visa IMEI-numret när den är din standardapp för sms.</string>
 </resources>

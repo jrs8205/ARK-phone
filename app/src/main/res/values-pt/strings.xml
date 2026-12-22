@@ -371,4 +371,19 @@
     <string name="conversation_delete_failed">Não foi possível apagar a conversa.</string>
     <string name="shortcut_search">Pesquisar</string>
     <string name="imei_slot">IMEI %1$d</string>
+    <string name="copy_code">Copiar código</string>
+    <string name="code_copied">Código copiado</string>
+    <plurals name="sms_remaining">
+        <item quantity="one">Resta %1$d caractere.</item>
+        <item quantity="many">Restam %1$d caracteres.</item>
+        <item quantity="other">Restam %1$d caracteres.</item>
+    </plurals>
+    <plurals name="sms_parts">
+        <item quantity="one">A mensagem tem %1$d parte.</item>
+        <item quantity="many">A mensagem tem %1$d partes.</item>
+        <item quantity="other">A mensagem tem %1$d partes.</item>
+    </plurals>
+    <string name="take_photo">Tirar foto</string>
+    <string name="choose_picture">Escolher imagem</string>
+    <string name="imei_sms_role">O ARK-telefone pode mostrar o IMEI quando é o aplicativo de mensagens padrão.</string>
 </resources>

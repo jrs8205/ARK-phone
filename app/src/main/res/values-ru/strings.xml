@@ -379,4 +379,21 @@
     <string name="conversation_delete_failed">Не удалось удалить переписку.</string>
     <string name="shortcut_search">Поиск</string>
     <string name="imei_slot">IMEI %1$d</string>
+    <string name="copy_code">Скопировать код</string>
+    <string name="code_copied">Код скопирован</string>
+    <plurals name="sms_remaining">
+        <item quantity="one">Остался %1$d символ.</item>
+        <item quantity="few">Осталось %1$d символа.</item>
+        <item quantity="many">Осталось %1$d символов.</item>
+        <item quantity="other">Осталось %1$d символа.</item>
+    </plurals>
+    <plurals name="sms_parts">
+        <item quantity="one">В сообщении %1$d часть.</item>
+        <item quantity="few">В сообщении %1$d части.</item>
+        <item quantity="many">В сообщении %1$d частей.</item>
+        <item quantity="other">В сообщении %1$d части.</item>
+    </plurals>
+    <string name="take_photo">Сделать фото</string>
+    <string name="choose_picture">Выбрать изображение</string>
+    <string name="imei_sms_role">ARK-телефон может показать IMEI, если выбран приложением для SMS по умолчанию.</string>
 </resources>

@@ -29,6 +29,7 @@ interface MessageNotifier {
         subscriptionId: Int = -1,
         /** The member roster of a group thread; null for a 1:1. */
         conversationTitle: String? = null,
+        verificationCode: String? = null,
     )
 
     fun cancelThread(threadId: Long)
@@ -53,6 +54,7 @@ class AndroidMessageNotifier @Inject constructor(
         timestampMillis: Long,
         subscriptionId: Int,
         conversationTitle: String?,
+        verificationCode: String?,
     ) {
         ensureChannel()
         val self = Person.Builder()
@@ -78,6 +80,7 @@ class AndroidMessageNotifier @Inject constructor(
             .setContentIntent(openThreadIntent(threadId))
             .addAction(replyAction(threadId, subscriptionId))
             .addAction(markReadAction(threadId))
+        if (verificationCode != null) builder.addAction(copyAction(threadId, verificationCode))
         if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             @Suppress("MissingPermission")
             NotificationManagerCompat.from(context)
@@ -121,6 +124,18 @@ class AndroidMessageNotifier @Inject constructor(
         )
             .addRemoteInput(remoteInput)
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .build()
+    }
+
+    private fun copyAction(threadId: Long, code: String): NotificationCompat.Action {
+        val intent = actionIntent(MessageActionReceiver.ACTION_COPY_CODE, threadId)
+            .putExtra(MessageActionReceiver.EXTRA_CODE, code)
+        val pending = PendingIntent.getBroadcast(
+            context, "copy-code-$threadId".hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
+        )
+        return NotificationCompat.Action.Builder(0, context.getString(R.string.copy_code), pending)
+            .setAuthenticationRequired(true)
             .build()
     }
 

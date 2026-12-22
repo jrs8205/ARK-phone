@@ -166,15 +166,16 @@ class LocalesTest {
                 parser.setInput(reader)
                 buildSet {
                     while (parser.next() != XmlPullParser.END_DOCUMENT) {
-                        if (parser.eventType == XmlPullParser.START_TAG && parser.name == "string" &&
+                        if (parser.eventType == XmlPullParser.START_TAG && parser.name in setOf("string", "plurals") &&
                             parser.getAttributeValue(null, "translatable") != "false"
-                        ) add(parser.getAttributeValue(null, "name"))
+                        ) add(parser.name + "/" + parser.getAttributeValue(null, "name"))
                     }
                 }
             }
         }
         val english = keys("en")
-        assertTrue("draft_error" in english)
+        assertTrue("string/draft_error" in english)
+        assertTrue("plurals/sms_parts" in english)
         for (tag in supported.filter { it != "en" }) assertEquals(tag, english, keys(tag))
     }
 

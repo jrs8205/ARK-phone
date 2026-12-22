@@ -39,14 +39,19 @@ import org.junit.runner.RunWith
 class DraftEditorTest {
     @get:org.junit.Rule val main = MainDispatcherRule()
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val db = Room.inMemoryDatabaseBuilder(app, ArkPhoneDatabase::class.java).allowMainThreadQueries().build()
+    // Keep DAO work on the same virtual clock as runTest and the editor's 400 ms debounce.
+    private val db = Room.inMemoryDatabaseBuilder(app, ArkPhoneDatabase::class.java)
+        .allowMainThreadQueries()
+        .setQueryExecutor(main.dispatcher.asExecutor())
+        .setTransactionExecutor(main.dispatcher.asExecutor())
+        .build()
     private val dao = db.localMessages()
     private val numbers = listOf("040 1234567", "+358 41 1234567")
     private val key = recipientKey(numbers, "FI")
 
     @After fun close() = db.close()
 
-    private fun TestScope.outbox() = MessageOutbox(db, { "FI" }, { 42L }, this, StandardTestDispatcher(testScheduler))
+    private fun TestScope.outbox() = MessageOutbox(db, { "FI" }, { 42L }, this, main.dispatcher)
 
     @Test
     fun keyIsOrderIndependentButNeverBasedOnLastDigitsOrOneGroupMember() {
@@ -55,6 +60,21 @@ class DraftEditorTest {
         assertNotEquals(key, recipientKey(numbers.take(1), "FI"))
         assertNotEquals(recipientKey(listOf("+12025551234"), "FI"), recipientKey(listOf("+442025551234"), "FI"))
         assertNotEquals(recipientKey(listOf("INFO1"), "FI"), recipientKey(listOf("1"), "FI"))
+    }
+
+    @Test
+    fun readingTheDraftDoesNotAdvanceTheDebounce() = runTest {
+        val editor = DraftEditor(outbox())
+        editor.load(numbers, null)
+        val start = currentTime
+        editor.change(TextFieldValue("pending"))
+        advanceTimeBy(399)
+        assertNull(dao.draft(key))
+        assertEquals(start + 399, currentTime)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals("pending", dao.draft(key)?.body)
+        assertEquals(start + 400, currentTime)
     }
 
     @Test
@@ -131,7 +151,7 @@ class DraftEditorTest {
     fun stayingInConversationAfterSendDoesNotRecreateDraftAndFailedStartKeepsIt() = runTest {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
-            val store = MessageOutbox(db, { "FI" }, { 42L }, scope, Dispatchers.IO)
+            val store = MessageOutbox(db, { "FI" }, { 42L }, scope, main.dispatcher)
             val role = FakeSmsRole(true)
             val sims = FakeSimRepository()
             val device = AndroidScheduleDevice(
@@ -179,7 +199,7 @@ class DraftEditorTest {
         val key = recipientKey(members, "FI")
         val draft = MessageDraft(key, members, "saved", 20)
         dao.save(draft)
-        val outbox = MessageOutbox(db, { "US" }, { 42L }, this, StandardTestDispatcher(testScheduler))
+        val outbox = MessageOutbox(db, { "US" }, { 42L }, this, main.dispatcher)
         val editor = DraftEditor(outbox)
         editor.load(listOf("0401234567"), null)
         assertEquals("saved", editor.value.text)
@@ -402,9 +422,12 @@ class DraftEditorTest {
         val store = outbox()
         val editor = DraftEditor(store)
         editor.load(numbers, null)
+        val start = currentTime
         editor.change(TextFieldValue("mine"))
         val newer = MessageDraft(key, numbers, "other window", 90)
         dao.save(newer)
+        assertEquals(start, currentTime)
+        assertEquals("mine", editor.value.text)
         editor.beginSend()
         store.locked { }
         editor.sent()

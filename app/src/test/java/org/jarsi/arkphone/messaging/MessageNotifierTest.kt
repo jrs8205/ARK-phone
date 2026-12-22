@@ -1,6 +1,11 @@
 package org.jarsi.arkphone.messaging
 
 import android.app.Application
+import android.app.KeyguardManager
+import android.content.ClipboardManager
+import android.os.Build
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
@@ -20,6 +25,35 @@ class MessageNotifierTest {
 
     private lateinit var notifier: AndroidMessageNotifier
     private lateinit var shadowManager: ShadowNotificationManager
+
+    @Test
+    @Config(sdk = [29, 36], application = Application::class)
+    fun copyingRequiresUnlockAndNeverDismissesOrReads() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        notifier.notifyMessage(3, "Bank", null, "OTP 012-345", 1, verificationCode = "012345")
+        val actions = shadowManager.allNotifications.single().actions
+        assertEquals(3, actions.size)
+        val copy = actions[2]
+        assertEquals("Copy code", copy.title)
+        if (Build.VERSION.SDK_INT >= 31) {
+            assertTrue(copy.isAuthenticationRequired)
+            assertTrue(copy.actionIntent.isImmutable)
+        }
+        val intent = shadowOf(copy.actionIntent).savedIntent
+        assertEquals(MessageActionReceiver.ACTION_COPY_CODE, intent.action)
+        val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        lock.setIsDeviceLocked(true)
+        handleCopyAction(app, intent)
+        assertFalse(clipboard.hasPrimaryClip())
+        lock.setIsDeviceLocked(false)
+        handleCopyAction(app, intent)
+        assertEquals("012345", clipboard.primaryClip!!.getItemAt(0).text)
+        if (Build.VERSION.SDK_INT >= 33) {
+            assertTrue(clipboard.primaryClipDescription!!.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
+        } else assertEquals("Code copied", ShadowToast.getTextOfLatestToast())
+        assertEquals(1, shadowManager.allNotifications.size)
+    }
 
     @Before
     fun setUp() {

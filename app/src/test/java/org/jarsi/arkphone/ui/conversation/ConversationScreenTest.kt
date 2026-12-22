@@ -3,6 +3,11 @@ package org.jarsi.arkphone.ui.conversation
 import org.jarsi.arkphone.data.ScheduledSms
 import org.jarsi.arkphone.data.ScheduleState
 import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import java.io.File
+import org.jarsi.arkphone.data.model.SimCard
+import org.robolectric.shadows.ShadowSubscriptionManager
 import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.Context
@@ -34,6 +39,10 @@ import org.jarsi.arkphone.messaging.ScheduleEngine
 import org.jarsi.arkphone.messaging.SmsSender
 import org.jarsi.arkphone.testing.*
 import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -776,6 +785,10 @@ class ConversationScreenTest {
         fontScale: Float = 1f,
         exact: Boolean = false,
         sender: SmsSender = FakeSmsSender(),
+        sims: FakeSimRepository = FakeSimRepository(),
+        mms: FakeMmsSender = FakeMmsSender(),
+        history: List<Message> = emptyList(),
+        camera: CameraPhotos? = null,
         check: MessageOutbox.(ConversationViewModel) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -787,17 +800,18 @@ class ConversationScreenTest {
         val scope = CoroutineScope(SupervisorJob() + outboxDispatcher)
         val store = MessageOutbox(db, { "FI" }, { 42L }, scope, outboxDispatcher)
         val role = FakeSmsRole(true)
-        val sims = FakeSimRepository()
         val device = object : ScheduleDevice by AndroidScheduleDevice(app, FakePermissionChecker(), role, sims) {
             override fun exactAllowed() = exact
+            override fun installation() = "test-installation"
         }
         val composer = MessageComposer(store, ScheduleEngine(store, sender, device), device, sims)
         val repo = FakeMessagesRepository().apply {
             recipientsByThread[3L] = recipients
+            messagesByThread[3L] = kotlinx.coroutines.flow.MutableStateFlow(history)
             if (recipients.isEmpty()) messagesByThread[3L] = kotlinx.coroutines.flow.MutableStateFlow(listOf(message(1, 0)))
         }
         val model = ConversationViewModel(repo, FakeContactsRepository(), FakeBlockedNumbersRepository(),
-            sender, FakeMmsSender(), role, FakeMessageSharer(), FakeMessageNotifier(), composer)
+            sender, mms, role, FakeMessageSharer(), FakeMessageNotifier(), composer, camera)
         try {
             composeRule.runOnUiThread { model.open(3L) }
             composeRule.setContent {
@@ -907,5 +921,227 @@ class ConversationScreenTest {
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Delete conversation").performClick()
         composeRule.onNodeWithText("Scheduled messages will also be canceled.", substring = true).assertExists()
+    }
+
+    private fun cards(vararg ids: Int) = ids.mapIndexed { i, id ->
+        SimCard(id, i, "Card $id", null, null, null, false)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun simChoiceChangesSmsAndPictureAndNewScheduleButNotExistingSchedule() {
+        val sender = FakeSmsSender().apply { result = Uri.parse("content://sms/9") }
+        val mms = FakeMmsSender()
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(7)
+        withScheduleScreen(sender = sender, mms = mms, sims = FakeSimRepository(cards(7, 9)),
+            history = listOf(message(1, 1000).copy(subscriptionId = 9))) { model ->
+            composeRule.onNodeWithTag("composer_sim").assertTextContains("SIM 2 · Card 9").performClick()
+            composeRule.onNodeWithText("SIM 1 · Card 7").performClick()
+            val field = composeRule.onNodeWithTag("composer_input")
+            field.performTextInput(" test ")
+            composeRule.onNodeWithTag("composer_send").performClick()
+            drainOutbox()
+            assertEquals(listOf(7), sender.subscriptions)
+            assertEquals("test", sender.sent.single().second)
+            val composer = requireNotNull(model.composer)
+            val old = ScheduledSms("key", "123", "old", 2_000, 9, "test-installation", 42)
+            val result = scope.async {
+                Triple(composer.choices(null), composer.choices(old),
+                    composer.choices(old.copy(state = ScheduleState.RESTORED)))
+            }
+            drainOutbox()
+            val (newChoice, existing, restored) = result.getCompleted()
+            assertNull(restored.second)
+            assertEquals(2, newChoice.first.size)
+            assertEquals(7, newChoice.second)
+            assertEquals(9, existing.second)
+            composeRule.runOnIdle { model.onAttachImage(Uri.parse("content://picked/photo")) }
+            composeRule.onNodeWithTag("composer_send").performClick()
+            drainOutbox()
+            assertEquals(7, mms.sent.single().subscriptionId)
+        }
+    }
+
+    @Test
+    fun groupDefaultsToLatestOutgoingAndRespectsChanges() {
+        val mms = FakeMmsSender()
+        withScheduleScreen(listOf("123", "456"), sims = FakeSimRepository(cards(7, 9)), mms = mms,
+            history = listOf(message(1, 0).copy(subscriptionId = 7),
+                message(2, 1, incoming = false).copy(isMms = true, subscriptionId = 9))) {
+            composeRule.onNodeWithTag("composer_sim").assertTextContains("SIM 2 · Card 9")
+            composeRule.onNodeWithTag("composer_input").performTextInput("group")
+            composeRule.onNodeWithTag("composer_send").performClick()
+            drainOutbox()
+            assertEquals(9, mms.sent.single().subscriptionId)
+        }
+    }
+
+    @Test
+    fun removedChoicePromptsBeforeTakingTheDraftAndRechecksOnConfirmation() {
+        val sims = FakeSimRepository(cards(3, 5))
+        val sms = FakeSmsSender().apply { result = Uri.parse("content://sms/9") }
+        withScheduleScreen(sims = sims, sender = sms) {
+            composeRule.onNodeWithTag("composer_sim").performClick()
+            composeRule.onNodeWithText("SIM 2 · Card 5").performClick()
+            sims.sims = cards(3, 7)
+            val field = composeRule.onNodeWithTag("composer_input")
+            field.performTextInput("kept")
+            composeRule.onNodeWithTag("composer_send").performClick()
+            drainOutbox()
+            assertTrue(sms.sent.isEmpty())
+            composeRule.onNodeWithText("Cancel").performClick()
+            field.assertTextContains("kept")
+            composeRule.onNodeWithTag("composer_send").performClick()
+            drainOutbox()
+            sims.sims = cards(8)
+            composeRule.onNodeWithText("SIM 1 · Card 3").performClick()
+            drainOutbox()
+            assertEquals(listOf(8), sms.subscriptions)
+            composeRule.onNodeWithTag("composer_sim").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun retryUsesOriginalOrAsksAndDoesNotDeleteUntilReplacementExists() {
+        val sims = FakeSimRepository(cards(3, 5))
+        val sms = FakeSmsSender()
+        val failed = message(11, 0, false, status = MessageStatus.FAILED).copy(subscriptionId = 5)
+        withScheduleScreen(sims = sims, sender = sms, history = listOf(failed)) { model ->
+            composeRule.onNodeWithTag("composer_sim").performClick()
+            composeRule.onNodeWithText("SIM 1 · Card 3").performClick()
+            composeRule.runOnIdle { model.onRetry(failed) }
+            drainOutbox()
+            assertEquals(listOf(5), sms.subscriptions)
+            assertTrue(sms.discarded.isEmpty())
+            sims.sims = cards(3, 8)
+            composeRule.runOnIdle { model.onRetry(failed) }
+            drainOutbox()
+            assertTrue(sms.discarded.isEmpty())
+            sms.result = Uri.parse("content://sms/12")
+            composeRule.onNodeWithText("SIM 2 · Card 8").performClick()
+            drainOutbox()
+            assertEquals(listOf(5, 8), sms.subscriptions)
+            assertEquals(listOf(11L), sms.discarded)
+        }
+    }
+
+    @Test
+    fun defaultOnlyAppliesToAnUnchosenNewConversation() {
+        val active = cards(3, 7)
+        assertEquals(7, initialSim(active, null, 7))
+        assertEquals(7, initialSim(active, 5, 7))
+        assertEquals(3, initialSim(active, 3, 7))
+        assertNull(initialSim(active, 5, -1))
+        assertEquals(3, initialSim(cards(3), 5, -1))
+    }
+
+    @Test
+    fun singleSimIsInvisibleAndReplacesTheRemovedOriginal() {
+        val sms = FakeSmsSender()
+        val failed = message(5, 0, false, status = MessageStatus.FAILED)
+        withScheduleScreen(sims = FakeSimRepository(cards(4)), sender = sms, history = listOf(failed)) { model ->
+            composeRule.onNodeWithTag("composer_sim").assertDoesNotExist()
+            composeRule.runOnIdle { model.onRetry(failed) }
+            drainOutbox()
+            assertEquals(listOf(4), sms.subscriptions)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun toolbarDeleteKeepsDraftOnCancelThenDeletesItOnConfirmation() = withScheduleScreen { model ->
+        val field = composeRule.onNodeWithTag("composer_input")
+        field.performTextInput("keep this")
+        val draft = requireNotNull(model.composer).draft
+        val key = draft.key
+        composeRule.runOnIdle { draft.flush() }
+        drainOutbox()
+        val trash = composeRule.onNodeWithContentDescription("Delete conversation")
+        trash.performClick()
+        drainOutbox()
+        composeRule.onNodeWithText("Cancel").performClick()
+        field.assertTextContains("keep this")
+        val before = scope.async { dao.draft(key)?.body }
+        drainOutbox()
+        assertEquals("keep this", before.getCompleted())
+        trash.performClick()
+        drainOutbox()
+        composeRule.onNodeWithText("Delete").performClick()
+        drainOutbox()
+        val after = scope.async { dao.draft(key) }
+        drainOutbox()
+        assertNull(after.getCompleted())
+        assertEquals("", draft.value.text)
+    }
+
+    @Test
+    fun capturedPhotoIsRetainedOnFailedStartAndRemovedWhenMmsOwnsTheBytes() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dir = File(app.cacheDir, "mms/camera")
+        val cameraScope = CoroutineScope(SupervisorJob() + outboxDispatcher)
+        val camera = CameraPhotos(dir, SavedStateHandle(), cameraScope, outboxDispatcher) { Uri.fromFile(it) }
+        val mms = FakeMmsSender()
+        try {
+            withScheduleScreen(mms = mms, camera = camera) { model ->
+                var output: Uri? = null
+                composeRule.runOnIdle { model.viewModelScope.launch { output = model.beginCapture() } }
+                drainOutbox()
+                val shot = File(requireNotNull(output?.path))
+                shot.writeBytes(byteArrayOf(1))
+                composeRule.runOnIdle { model.captureResult(true) }
+                drainOutbox()
+                composeRule.onNodeWithTag("attachment_remove").assertIsDisplayed()
+                val send = composeRule.onNodeWithTag("composer_send")
+                send.performClick()
+                drainOutbox()
+                assertEquals(output, mms.sent.single().imageUri)
+                assertEquals(output, model.currentAttachment())
+                assertTrue(shot.exists())
+                composeRule.onNodeWithText("OK").performClick()
+                mms.result = Uri.parse("content://mms/13")
+                send.performClick()
+                drainOutbox()
+                assertEquals(2, mms.sent.size)
+                assertNull(model.currentAttachment())
+                assertTrue(!shot.exists())
+            }
+        } finally {
+            camera.close()
+            outboxDispatcher.scheduler.runCurrent()
+            cameraScope.cancel()
+        }
+    }
+
+    @Test
+    fun noDefaultAsksAndAGroupUsesTheSelectedSim() {
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(-1)
+        val mms = FakeMmsSender()
+        withScheduleScreen(listOf("123", "456"), sims = FakeSimRepository(cards(7, 9)), mms = mms) {
+            composeRule.onNodeWithTag("composer_input").performTextInput("hello")
+            composeRule.onNodeWithTag("composer_send").performClick()
+            drainOutbox()
+            assertTrue(mms.sent.isEmpty())
+            composeRule.onNodeWithText("SIM 2 · Card 9").performClick()
+            drainOutbox()
+            assertEquals(9, mms.sent.single().subscriptionId)
+        }
+    }
+
+    @Test
+    fun schedulingShowsBothCardsWithTheComposerChoiceEvenWithASystemDefault() {
+        ShadowSubscriptionManager.setDefaultSmsSubscriptionId(7)
+        withScheduleScreen(sims = FakeSimRepository(cards(7, 9)), exact = true) {
+            composeRule.onNodeWithTag("composer_sim").performClick()
+            composeRule.onNodeWithText("SIM 2 · Card 9").performClick()
+            composeRule.onNodeWithTag("composer_input").performTextInput("later")
+            composeRule.onNodeWithContentDescription("Schedule message").performClick()
+            drainOutbox()
+            composeRule.onNodeWithText("Choose time").performClick()
+            composeRule.onNodeWithText("OK").performClick()
+            composeRule.onNode(hasText("SIM 2 · Card 9") and hasAnyAncestor(isDialog())).assertIsSelected()
+            composeRule.onNodeWithText("SIM 1 · Card 7").performClick().assertIsSelected()
+            composeRule.onNodeWithText("Cancel").performClick()
+            composeRule.onNodeWithTag("composer_sim").assertTextContains("SIM 2 · Card 9")
+        }
     }
 }

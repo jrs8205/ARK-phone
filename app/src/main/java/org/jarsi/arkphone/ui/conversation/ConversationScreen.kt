@@ -1,6 +1,7 @@
 package org.jarsi.arkphone.ui.conversation
 
 import android.content.Intent
+import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -70,6 +71,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +83,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -105,6 +109,8 @@ import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.ScheduledSms
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
+import org.jarsi.arkphone.data.model.SimCard
+import org.jarsi.arkphone.util.isContactNumber
 import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.ContactMenuItems
 import org.jarsi.arkphone.ui.components.SelectionTopBar
@@ -134,6 +140,14 @@ fun ConversationScreen(
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri -> uri?.let(viewModel::onAttachImage) }
+    val capture = rememberLauncherForActivityResult(CapturePhoto, viewModel::captureResult)
+    val scope = rememberCoroutineScope()
+    var hasCamera by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        hasCamera = Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(context.packageManager) != null
+        onPauseOrDispose { }
+    }
+    SimPicker(composer.sims)
     ScheduleDialogs(composer, schedule, selected) {
         schedule = false
         selected = null
@@ -168,6 +182,22 @@ fun ConversationScreen(
         onSendText = viewModel::onSendText,
         onRetry = viewModel::onRetry,
         onRetryDownload = onRetryDownload,
+        sims = composer.sims.cards,
+        selectedSim = composer.sims.selected,
+        onChooseSim = { composer.sims.prompt = composer.sims::choose },
+        onTakePhoto = if (!hasCamera) null else ({
+            scope.launch {
+                val uri = viewModel.beginCapture()
+                if (uri == null) {
+                    Toast.makeText(context, R.string.action_unavailable, Toast.LENGTH_SHORT).show()
+                } else try {
+                    capture.launch(uri)
+                } catch (_: RuntimeException) {
+                    viewModel.captureResult(false)
+                    Toast.makeText(context, R.string.action_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }),
         onPickImage = {
             imagePicker.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -219,6 +249,10 @@ fun ConversationContent(
     scheduleEligible: Boolean = false,
     onSchedule: () -> Unit = {},
     checkSchedulesOnDelete: suspend () -> Boolean = { false },
+    sims: List<SimCard> = emptyList(),
+    selectedSim: Int? = null,
+    onChooseSim: () -> Unit = {},
+    onTakePhoto: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -274,6 +308,11 @@ fun ConversationContent(
                 onPickImage = onPickImage,
                 onRemoveAttachment = onRemoveAttachment,
                 initialText = initialComposerText,
+                onTakePhoto = onTakePhoto,
+                options = { text ->
+                    ComposerOptions(sims, selectedSim, onChooseSim,
+                        text.takeIf { uiState.address != null && !uiState.isGroup && uiState.attachedImageUri == null })
+                },
                 editor = editor,
                 scheduleEligible = scheduleEligible,
                 onSchedule = onSchedule,
@@ -432,7 +471,7 @@ private fun ConversationTopBar(
 ) {
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = stringResource(R.string.settings_back),
@@ -440,32 +479,33 @@ private fun ConversationTopBar(
             }
         },
         title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = if (uiState.contactId != null) {
-                    Modifier.clickable(onClick = onOpenContact)
-                } else {
-                    Modifier
-                },
-            ) {
-                ContactAvatar(
-                    displayName = uiState.title.ifBlank { null },
-                    photoUri = uiState.photoUri,
-                    size = 36.dp,
-                )
-                Text(
-                    text = uiState.title.ifBlank {
-                        stringResource(R.string.call_log_unknown_caller)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp),
-                )
+            BoxWithConstraints {
+                // Leave at least 64 scaled dp for the name after the avatar and its gap.
+                val avatar = maxWidth >= 48.dp + 64.dp * LocalDensity.current.fontScale
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (uiState.contactId != null) Modifier.clickable(onClick = onOpenContact) else Modifier,
+                ) {
+                    if (avatar) {
+                        ContactAvatar(
+                            displayName = uiState.title.ifBlank { null },
+                            photoUri = uiState.photoUri,
+                            size = 36.dp,
+                            modifier = Modifier.testTag("conversation_avatar"),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    Text(
+                        text = uiState.title.ifBlank { stringResource(R.string.call_log_unknown_caller) },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         },
         actions = {
-            if (uiState.address != null) {
-                IconButton(onClick = onCall) {
+            if (isContactNumber(uiState.address)) {
+                IconButton(onClick = onCall, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Filled.Call,
                         tint = callIconTint(MaterialTheme.colorScheme.surface),
@@ -473,7 +513,10 @@ private fun ConversationTopBar(
                     )
                 }
             }
-            IconButton(onClick = { onMenuOpenChange(true) }) {
+            IconButton(onClick = onDeleteConversation, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.conversation_delete))
+            }
+            IconButton(onClick = { onMenuOpenChange(true) }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = stringResource(R.string.conversation_menu),
@@ -539,6 +582,8 @@ private fun ComposerRow(
     onSendText: (String) -> Unit,
     onPickImage: () -> Unit,
     onRemoveAttachment: () -> Unit,
+    onTakePhoto: (() -> Unit)?,
+    options: @Composable (String) -> Unit,
     initialText: String = "",
     editor: DraftEditor?,
     scheduleEligible: Boolean,
@@ -577,6 +622,7 @@ private fun ComposerRow(
                 }
             }
         }
+        options(field.text)
         val hasText = field.text.isNotBlank()
         val showClock = scheduleEligible && hasText
         val canSend = enabled && editor?.busy != true && (hasText || attachedImageUri != null)
@@ -590,7 +636,7 @@ private fun ComposerRow(
                 horizontalArrangement = Arrangement.End,
                 itemVerticalAlignment = Alignment.Bottom,
             ) {
-                if (inline) AttachButton(enabled, onPickImage)
+                if (inline) AttachButton(enabled, onPickImage, onTakePhoto)
                 OutlinedTextField(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     value = field,
@@ -601,7 +647,7 @@ private fun ComposerRow(
                     maxLines = 5,
                     modifier = Modifier.width(inputWidth).testTag("composer_input"),
                 )
-                if (!inline) AttachButton(enabled, onPickImage)
+                if (!inline) AttachButton(enabled, onPickImage, onTakePhoto)
                 ComposerActions(showClock, canSend, onSchedule) {
                     onSendText(field.text)
                     if (editor == null) local = TextFieldValue()
@@ -612,13 +658,24 @@ private fun ComposerRow(
 }
 
 @Composable
-private fun AttachButton(enabled: Boolean, onPickImage: () -> Unit) {
-    IconButton(
-        onClick = onPickImage,
-        enabled = enabled,
-        modifier = Modifier.size(ComposerButtonSize).testTag("composer_attach"),
-    ) {
-        Icon(ComposerAttachIcon, contentDescription = stringResource(R.string.message_attach))
+private fun AttachButton(enabled: Boolean, onPickImage: () -> Unit, onTakePhoto: (() -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { if (onTakePhoto == null) onPickImage() else open = true },
+            enabled = enabled,
+            modifier = Modifier.size(ComposerButtonSize).testTag("composer_attach"),
+        ) {
+            Icon(ComposerAttachIcon, contentDescription = stringResource(R.string.message_attach))
+        }
+        if (onTakePhoto != null) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.take_photo)) },
+                    onClick = { open = false; onTakePhoto() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.choose_picture)) },
+                    onClick = { open = false; onPickImage() })
+            }
+        }
     }
 }
 

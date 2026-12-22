@@ -34,13 +34,13 @@ import org.jarsi.arkphone.R
 internal fun ImeiDialog(telephony: DialpadTelephony, dismiss: () -> Unit) {
     val context = LocalContext.current
     // Keep identifiers only in this dialog, never in saved state or the ViewModel.
-    val slots by produceState<List<String?>?>(null, telephony) {
+    val result by produceState<ImeiResult?>(null, telephony) {
         value = try {
             telephony.readImeis()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emptyList()
+            ImeiResult.Slots(emptyList())
         }
     }
     AlertDialog(
@@ -48,10 +48,11 @@ internal fun ImeiDialog(telephony: DialpadTelephony, dismiss: () -> Unit) {
         onDismissRequest = dismiss,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                val rows = slots
-                if (rows == null) {
+                val current = result
+                if (current == null) {
                     CircularProgressIndicator()
                 } else {
+                    val rows = (current as? ImeiResult.Slots)?.values.orEmpty()
                     rows.forEachIndexed { index, imei ->
                         if (!imei.isNullOrBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -66,7 +67,9 @@ internal fun ImeiDialog(telephony: DialpadTelephony, dismiss: () -> Unit) {
                         }
                     }
                     if (rows.isEmpty() || rows.any { it.isNullOrBlank() }) {
-                        Text(stringResource(R.string.imei_unavailable))
+                        val explanation = if (current == ImeiResult.MissingSmsRole) R.string.imei_sms_role
+                            else R.string.imei_unavailable
+                        Text(stringResource(explanation))
                         TextButton(onClick = {
                             try {
                                 context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))

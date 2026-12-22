@@ -217,7 +217,7 @@ class ConversationViewModelTest {
     }
 
     @Test
-    fun retryDiscardsTheFailedRowAndResends() = runTest {
+    fun retryKeepsTheFailedRowIfTheNewSendCannotStart() = runTest {
         val failed = message(
             7,
             2000,
@@ -230,7 +230,7 @@ class ConversationViewModelTest {
         viewModel.open(3L)
         viewModel.onRetry(failed)
         advanceUntilIdle()
-        assertEquals(listOf(7L), smsSender.discarded)
+        assertTrue(smsSender.discarded.isEmpty())
         assertEquals("+358441234567" to "Aiemmin", smsSender.sent.single())
     }
 

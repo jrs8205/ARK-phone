@@ -368,4 +368,17 @@
     <string name="conversation_delete_failed">Could not delete the conversation.</string>
     <string name="shortcut_search">Search</string>
     <string name="imei_slot">IMEI %1$d</string>
+    <string name="copy_code">Copy code</string>
+    <string name="code_copied">Code copied</string>
+    <plurals name="sms_remaining">
+        <item quantity="one">%1$d character left.</item>
+        <item quantity="other">%1$d characters left.</item>
+    </plurals>
+    <plurals name="sms_parts">
+        <item quantity="one">The message has %1$d part.</item>
+        <item quantity="other">The message has %1$d parts.</item>
+    </plurals>
+    <string name="take_photo">Take a photo</string>
+    <string name="choose_picture">Choose a picture</string>
+    <string name="imei_sms_role">ARK-phone can show the IMEI when it is your default messaging app.</string>
 </resources>

@@ -229,6 +229,7 @@ class FakeMessageNotifier : org.jarsi.arkphone.messaging.MessageNotifier {
         val timestampMillis: Long,
         val subscriptionId: Int,
         val conversationTitle: String? = null,
+        val verificationCode: String? = null,
     )
     val notified = mutableListOf<Notified>()
     val cancelledThreads = mutableListOf<Long>()
@@ -240,10 +241,11 @@ class FakeMessageNotifier : org.jarsi.arkphone.messaging.MessageNotifier {
         timestampMillis: Long,
         subscriptionId: Int,
         conversationTitle: String?,
+        verificationCode: String?,
     ) {
         notified += Notified(
             threadId, address, displayName, body, timestampMillis, subscriptionId,
-            conversationTitle,
+            conversationTitle, verificationCode,
         )
     }
     override fun cancelThread(threadId: Long) {
@@ -259,6 +261,7 @@ class FakeMmsSender : org.jarsi.arkphone.messaging.MmsSender {
         val subscriptionId: Int,
     )
     val sent = mutableListOf<Sent>()
+    var result: android.net.Uri? = null
     override suspend fun send(
         addresses: List<String>,
         text: String?,
@@ -266,7 +269,7 @@ class FakeMmsSender : org.jarsi.arkphone.messaging.MmsSender {
         subscriptionId: Int,
     ): android.net.Uri? {
         sent += Sent(addresses, text, imageUri, subscriptionId)
-        return null
+        return result
     }
 }
 
@@ -282,9 +285,17 @@ class FakeMessageSharer : org.jarsi.arkphone.messaging.MessageSharer {
 class FakeSmsSender : org.jarsi.arkphone.messaging.SmsSender {
     val sent = mutableListOf<Pair<String, String>>()
     val discarded = mutableListOf<Long>()
-    override suspend fun send(address: String, body: String): android.net.Uri? {
+    val subscriptions = mutableListOf<Int?>()
+    var result: android.net.Uri? = null
+    override suspend fun send(address: String, body: String, subscriptionId: Int): android.net.Uri? {
+        subscriptions += subscriptionId
         sent += address to body
-        return null
+        return result
+    }
+    override suspend fun send(address: String, body: String): android.net.Uri? {
+        subscriptions += null
+        sent += address to body
+        return result
     }
     override suspend fun sendScheduled(
         row: ScheduledSms,

@@ -56,6 +56,7 @@ class IncomingSmsHandler @Inject constructor(
                     body,
                     timestampMillis,
                     subscriptionId,
+                    verificationCode = verificationCode(body),
                 )
             }
             rowUri

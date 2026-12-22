@@ -26,9 +26,14 @@ internal fun dialpadCode(number: String): DialpadCode? =
     if (number == "*#06#") DialpadCode.Imei
     else specialCode.matchEntire(number)?.let { DialpadCode.Secret(it.groupValues[1]) }
 
+sealed interface ImeiResult {
+    data object MissingSmsRole : ImeiResult
+    data class Slots(val values: List<String?>) : ImeiResult
+}
+
 interface DialpadTelephony {
     fun sendSpecialCode(digits: String)
-    suspend fun readImeis(): List<String?>
+    suspend fun readImeis(): ImeiResult
 }
 
 internal fun mayReadImei(sdk: Int, smsRole: Boolean, phoneState: Boolean): Boolean =
@@ -53,19 +58,21 @@ class AndroidDialpadTelephony @Inject constructor(
     // From Q the SMS role grants access to device identifiers independently
     // of privileged permissions. The dialer role alone does not.
     @SuppressLint("MissingPermission", "HardwareIds")
-    override suspend fun readImeis(): List<String?> = withContext(io) {
+    override suspend fun readImeis(): ImeiResult = withContext(io) {
         if (!mayReadImei(Build.VERSION.SDK_INT, smsRole.isHeld(), permissions.has(Manifest.permission.READ_PHONE_STATE))) {
-            return@withContext emptyList()
+            return@withContext if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ImeiResult.MissingSmsRole
+                else ImeiResult.Slots(emptyList())
         }
-        val manager = context.getSystemService(TelephonyManager::class.java) ?: return@withContext emptyList()
+        val manager = context.getSystemService(TelephonyManager::class.java)
+            ?: return@withContext ImeiResult.Slots(emptyList())
         @Suppress("DEPRECATION")
         val count = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) manager.activeModemCount else manager.phoneCount
-        List(count) { slot ->
+        ImeiResult.Slots(List(count) { slot ->
             try {
                 manager.getImei(slot)
             } catch (_: RuntimeException) {
                 null
             }
-        }
+        })
     }
 }

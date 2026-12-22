@@ -35,6 +35,14 @@ class AndroidSmsSenderTest {
     private lateinit var provider: FakeTelephonyProvider
     private lateinit var sender: AndroidSmsSender
 
+    @Test
+    fun chosenSubscriptionControlsBothTheProviderAndTheRadio() = runTest {
+        assertNotNull(sender.send("12345", "Hello", 7))
+        assertEquals(7, provider.smsRows.single().getAsInteger(Telephony.Sms.SUBSCRIPTION_ID))
+        val chosen = ApplicationProvider.getApplicationContext<Application>().smsManagerFor(7)
+        assertEquals("12345", shadowOf(chosen).lastSentMultipartTextMessageParams.destinationAddress)
+    }
+
     @Before
     fun setUp() {
         provider = ContentProviderController.of(FakeTelephonyProvider())

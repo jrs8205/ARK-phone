@@ -6,6 +6,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.jarsi.arkphone.data.*
 import org.jarsi.arkphone.data.model.SimCard
@@ -230,20 +233,30 @@ class ScheduleEngineTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aDebouncedEditCannotReturnAfterMultiSelectDeletion() = runTest {
-        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        // Only this test needs deletion to finish with a debounce still pending.
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val localDb = Room.inMemoryDatabaseBuilder(app, ArkPhoneDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor(dispatcher.asExecutor())
+            .setTransactionExecutor(dispatcher.asExecutor())
+            .build()
         try {
-            val local = MessageOutbox(db, { "FI" }, { now }, scope, Dispatchers.IO)
+            val local = MessageOutbox(localDb, { "FI" }, { now }, this, dispatcher)
             val draft = DraftEditor(local)
             draft.load(listOf(sms.address), null)
+            val start = currentTime
             draft.change(androidx.compose.ui.text.input.TextFieldValue("."))
+            runCurrent()
             val engine = ScheduleEngine(local, sender, device)
             assertTrue(engine.delete(draft.key) { true })
+            assertEquals(start, currentTime)
             draft.flush()
-            scope.coroutineContext.job.children.toList().joinAll()
-            assertNull(dao.draft(draft.key))
+            runCurrent()
+            assertNull(local.dao.draft(draft.key))
         } finally {
-            scope.cancel()
+            localDb.close()
         }
     }
 

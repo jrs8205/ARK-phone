@@ -363,4 +363,17 @@
     <string name="conversation_delete_failed">Die Unterhaltung konnte nicht gelöscht werden.</string>
     <string name="shortcut_search">Suchen</string>
     <string name="imei_slot">IMEI %1$d</string>
+    <string name="copy_code">Code kopieren</string>
+    <string name="code_copied">Code kopiert</string>
+    <plurals name="sms_remaining">
+        <item quantity="one">Noch %1$d Zeichen frei.</item>
+        <item quantity="other">Noch %1$d Zeichen frei.</item>
+    </plurals>
+    <plurals name="sms_parts">
+        <item quantity="one">Die Nachricht besteht aus %1$d Teil.</item>
+        <item quantity="other">Die Nachricht besteht aus %1$d Teilen.</item>
+    </plurals>
+    <string name="take_photo">Foto aufnehmen</string>
+    <string name="choose_picture">Bild auswählen</string>
+    <string name="imei_sms_role">ARK-Telefon kann die IMEI anzeigen, wenn es als Standard-SMS-App festgelegt ist.</string>
 </resources>

@@ -10,6 +10,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,6 +105,7 @@ class ConversationViewModel @Inject constructor(
     private val messageSharer: MessageSharer,
     private val messageNotifier: MessageNotifier,
     val composer: MessageComposer? = null,
+    private val camera: CameraPhotos? = null,
 ) : ViewModel() {
 
     private val threadId = MutableStateFlow<Long?>(null)
@@ -111,7 +114,7 @@ class ConversationViewModel @Inject constructor(
     private val refresh = MutableStateFlow(0L)
     private val blocked = MutableStateFlow(false)
     private val canBlock = MutableStateFlow(false)
-    private val attachedImage = MutableStateFlow<Uri?>(null)
+    private val attachedImage = MutableStateFlow(camera?.attachedUri)
     private val canSend = MutableStateFlow(smsRole.isHeld())
     private val recipients = MutableStateFlow<List<String>?>(null)
     private val selectedKeys = MutableStateFlow<Set<MessageKey>>(emptySet())
@@ -161,6 +164,7 @@ class ConversationViewModel @Inject constructor(
     fun refreshContact() {
         canSend.value = smsRole.isHeld()
         composer?.resume()
+        if (threadId.value != null) refreshSims()
         contactsRepository.refresh()
         refresh.update { it + 1 }
     }
@@ -199,6 +203,14 @@ class ConversationViewModel @Inject constructor(
         initialValue = ConversationUiState(),
     )
 
+    private fun refreshSims() {
+        val panel = composer ?: return
+        viewModelScope.launch {
+            panel.latestSubscription = messages.first().lastOrNull()?.subscriptionId
+            panel.sims.refresh(panel.latestSubscription)
+        }
+    }
+
     fun open(threadId: Long, shared: String? = null, editId: String? = null) {
         if (this.threadId.value == threadId) return
         this.threadId.value = threadId
@@ -236,10 +248,52 @@ class ConversationViewModel @Inject constructor(
     }
 
     fun onAttachImage(imageUri: Uri?) {
+        if (camera?.attachedUri != imageUri) camera?.removeAttachment()
         attachedImage.value = imageUri
     }
 
     fun currentAttachment(): Uri? = attachedImage.value
+
+    suspend fun beginCapture(): Uri? = camera?.begin()
+
+    fun captureResult(success: Boolean) {
+        viewModelScope.launch {
+            camera?.complete(success)?.let { attachedImage.value = it }
+        }
+    }
+
+    override fun onCleared() {
+        camera?.close()
+    }
+
+    private var choosing = false
+
+    /** Resolve before clearing the editor or discarding a failed row. The picker may outlive a SIM. */
+    private fun withSim(retry: Message? = null, confirmed: Int? = null, send: (Int?) -> Unit) {
+        val panel = composer
+        if (panel == null) {
+            send(retry?.subscriptionId?.takeIf { it >= 0 })
+            return
+        }
+        if (choosing || panel.draft.busy || panel.sims.prompt != null) return
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            choosing = true
+            try {
+                val sims = panel.sims
+                sims.refresh(uiState.value.messages.lastOrNull()?.subscriptionId)
+                if (!canSend.value || panel.draft.busy) return@launch
+                val id = sims.resolve(confirmed ?: retry?.subscriptionId ?: sims.selected)
+                if (id == null && sims.cards.size > 1) {
+                    sims.prompt = { picked ->
+                        if (retry == null) sims.choose(picked)
+                        withSim(retry, picked, send)
+                    }
+                } else send(id)
+            } finally {
+                choosing = false
+            }
+        }
+    }
 
     fun onSendText(body: String) {
         if (!canSend.value) return
@@ -247,57 +301,67 @@ class ConversationViewModel @Inject constructor(
         val trimmed = body.trim()
         val attachment = attachedImage.value
         if (trimmed.isEmpty() && attachment == null) return
-        val groupRecipients = recipients.value?.takeIf { it.size > 1 }
-        val address = state.address
-        if (groupRecipients == null && address == null) return
-        val send: suspend () -> Unit = {
-            val result = when {
-                // A group reply is a group MMS even when it is only text:
-                // that is what keeps everyone's copy in the same thread.
-                // It also rides the SIM the group last arrived on — another
-                // SIM is another sender identity, and every other member's
-                // phone would fork the conversation. 1:1 sends keep the
-                // default messaging SIM.
-                groupRecipients != null -> {
-                    attachedImage.value = null
-                    val arrivalSubscription = state.messages
-                        .lastOrNull { it.incoming }?.subscriptionId ?: -1
-                    mmsSender.send(
-                        groupRecipients,
-                        trimmed.takeIf { it.isNotEmpty() },
-                        attachment,
-                        arrivalSubscription,
-                    )
-                }
-                attachment != null -> {
-                    attachedImage.value = null
-                    mmsSender.send(listOf(address!!), trimmed.takeIf { it.isNotEmpty() }, attachment)
-                }
-                else -> smsSender.send(address!!, trimmed)
+        val group = recipients.value?.takeIf { it.size > 1 }
+        val targets = group ?: listOf(state.address ?: return)
+        withSim { subscription ->
+            // Input remains editable while subscriptions are being read.
+            if (attachment != attachedImage.value || (composer != null && composer.draft.value.text != body)) {
+                return@withSim
             }
-            if (composer != null) {
-                if (result != null) composer.draft.sent() else {
-                    composer.draft.failedStart()
-                    if (attachedImage.value == null) attachedImage.value = attachment
-                    if (composer.draft.conflict == null) composer.error = R.string.incall_reject_message_failed
+            val picture = camera?.takeForSend()
+            attachedImage.value = null
+            val send: suspend () -> Unit = {
+                var started = false
+                try {
+                    val result = when {
+                        group != null || attachment != null -> {
+                            // Without a subscription list keep the previous group reply behaviour.
+                            val fallback = if (group == null) null else state.messages.lastOrNull { it.incoming }
+                            mmsSender.send(targets, trimmed.ifEmpty { null }, attachment,
+                                subscription ?: fallback?.subscriptionId ?: -1)
+                        }
+                        subscription != null -> smsSender.send(targets.single(), trimmed, subscription)
+                        else -> smsSender.send(targets.single(), trimmed)
+                    }
+                    started = result != null
+                } finally {
+                    val restore = !started && composer != null && attachedImage.value == null
+                    if (picture != null) camera.finishSend(picture, restore)
+                    if (restore) attachedImage.value = attachment
                 }
+                if (composer != null) {
+                    if (started) composer.draft.sent() else {
+                        composer.draft.failedStart()
+                        if (composer.draft.conflict == null) composer.error = R.string.incall_reject_message_failed
+                    }
+                }
+                messagesRepository.refresh()
             }
-            messagesRepository.refresh()
+            if (composer != null) composer.submit(sending = true, action = send) else viewModelScope.launch { send() }
         }
-        if (composer != null) composer.submit(sending = true, action = send) else viewModelScope.launch { send() }
     }
 
+    private val retrying = mutableSetOf<Long>()
+
     fun onRetry(message: Message) {
-        if (!canSend.value) return
-        // The retry path deletes and resends through the SMS sender; an MMS
-        // row must never reach it — the ids point at a different table.
-        if (message.isMms || message.incoming || message.status != MessageStatus.FAILED) return
+        if (!canSend.value || message.isMms || message.incoming || message.status != MessageStatus.FAILED) return
         val body = message.body ?: return
         if (composer?.schedules?.any { it.providerId == message.id } == true) return
-        viewModelScope.launch {
-            smsSender.discardFailed(message.id)
-            smsSender.send(message.address, body)
-            messagesRepository.refresh()
+        withSim(retry = message) { subscription ->
+            // The row may have been deleted, delivered or claimed while the SIM picker was open.
+            if (composer != null && (message !in uiState.value.messages ||
+                    composer.schedules.any { it.providerId == message.id })) return@withSim
+            if (!retrying.add(message.id)) return@withSim
+            viewModelScope.launch {
+                try {
+                    val replacement = if (subscription == null) smsSender.send(message.address, body)
+                        else smsSender.send(message.address, body, subscription)
+                    if (replacement != null) smsSender.discardFailed(message.id)
+                    messagesRepository.refresh()
+                } finally {
+                    retrying.remove(message.id)
+                }
+            }
         }
     }
 

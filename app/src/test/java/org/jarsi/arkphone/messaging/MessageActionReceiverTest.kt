@@ -22,11 +22,33 @@ class MessageActionReceiverTest {
     private val fakeRepository = FakeMessagesRepository()
     private val fakeNotifier = FakeMessageNotifier()
 
+    private val sims = org.jarsi.arkphone.testing.FakeSimRepository()
+
+    @Test
+    fun copyCanNeverFallThroughToReadOrReply() = runTest {
+        handler.handle(MessageActionReceiver.ACTION_COPY_CODE, 3, "ignored")
+        assertTrue(fakeRepository.markedRead.isEmpty())
+        assertTrue(fakeNotifier.cancelledThreads.isEmpty())
+        assertTrue(fakeSender.sent.isEmpty())
+        assertTrue(fakeMmsSender.sent.isEmpty())
+    }
+
+    @Test
+    fun quickReplyUsesTheIncomingSimOnlyWhileActive() = runTest {
+        fakeRepository.recipientsByThread[3L] = listOf("12345")
+        sims.sims = listOf(org.jarsi.arkphone.data.model.SimCard(5, 0, null, null, null, null, false))
+        handler.handle(MessageActionReceiver.ACTION_MESSAGE_REPLY, 3, "yes", 5)
+        sims.sims = emptyList()
+        handler.handle(MessageActionReceiver.ACTION_MESSAGE_REPLY, 3, "no", 5)
+        assertEquals(listOf(5, null), fakeSender.subscriptions)
+    }
+
     private val handler = MessageActionHandler(
         smsSender = fakeSender,
         mmsSender = fakeMmsSender,
         messagesRepository = fakeRepository,
         messageNotifier = fakeNotifier,
+        sims = sims,
     )
 
     @Test

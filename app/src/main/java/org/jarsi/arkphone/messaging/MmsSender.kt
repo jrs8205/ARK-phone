@@ -112,7 +112,7 @@ class AndroidMmsSender @Inject constructor(
                 .filter { it.isNotEmpty() }
             if (recipients.isEmpty()) return@runCatching null
             val imageBytes = imageUri?.let { uri ->
-                val budget = maxMessageBytes() * 9 / 10
+                val budget = maxMessageBytes(subscriptionId) * 9 / 10
                 imageShrinker.shrink(uri, budget) ?: return@runCatching null
             }
             val parts = buildList {
@@ -205,9 +205,9 @@ class AndroidMmsSender @Inject constructor(
     // READ_PHONE_STATE is granted with the core call permissions; runCatching
     // covers the refusal case with the carrier default.
     @SuppressLint("MissingPermission")
-    private fun maxMessageBytes(): Int = runCatching {
+    internal fun maxMessageBytes(subscriptionId: Int): Int = runCatching {
         context.getSystemService(CarrierConfigManager::class.java)
-            ?.getConfigForSubId(defaultMessagingSubscriptionId())
+            ?.getConfigForSubId(if (subscriptionId >= 0) subscriptionId else defaultMessagingSubscriptionId())
             ?.getInt(CarrierConfigManager.KEY_MMS_MAX_MESSAGE_SIZE_INT)
             ?.takeIf { it > 0 }
     }.getOrNull() ?: DEFAULT_MAX_MESSAGE_BYTES

@@ -74,10 +74,16 @@ class IncomingSmsHandlerTest {
     }
 
     @Test
+    fun detectsOnlyTheDigitsOfAnIncomingCode() = runTest {
+        handler.handle("Bank", "OTP 001-234", 42, 3)
+        assertEquals("001234", notifier.notified.single().verificationCode)
+    }
+
+    @Test
     fun `a blocked sender is stored read and produces no notification`() = runTest {
         blockedNumbers.blocked += "+358441234567"
 
-        val rowUri = handler.handle("+358441234567", "Roskaa", 1_722_000_000_000L, 1)
+        val rowUri = handler.handle("+358441234567", "OTP 1234", 1_722_000_000_000L, 1)
 
         assertNotNull(rowUri)
         val row = provider.smsRows.single()

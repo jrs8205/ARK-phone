@@ -371,4 +371,19 @@
     <string name="conversation_delete_failed">Impossibile eliminare la conversazione.</string>
     <string name="shortcut_search">Cerca</string>
     <string name="imei_slot">IMEI %1$d</string>
+    <string name="copy_code">Copia codice</string>
+    <string name="code_copied">Codice copiato</string>
+    <plurals name="sms_remaining">
+        <item quantity="one">Rimane %1$d carattere.</item>
+        <item quantity="many">Rimangono %1$d caratteri.</item>
+        <item quantity="other">Rimangono %1$d caratteri.</item>
+    </plurals>
+    <plurals name="sms_parts">
+        <item quantity="one">Il messaggio ha %1$d parte.</item>
+        <item quantity="many">Il messaggio ha %1$d parti.</item>
+        <item quantity="other">Il messaggio ha %1$d parti.</item>
+    </plurals>
+    <string name="take_photo">Scatta una foto</string>
+    <string name="choose_picture">Scegli un’immagine</string>
+    <string name="imei_sms_role">ARK-telefono può mostrare l’IMEI quando è l’app predefinita per i messaggi.</string>
 </resources>

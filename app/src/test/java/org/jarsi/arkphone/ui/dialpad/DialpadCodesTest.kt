@@ -39,6 +39,7 @@ internal class FakeDialpadTelephony : DialpadTelephony {
     val sent = mutableListOf<String>()
     var refuse = false
     var reads = 0
+    var missingRole = false
     var slots: List<String?> = emptyList()
 
     override fun sendSpecialCode(digits: String) {
@@ -46,10 +47,10 @@ internal class FakeDialpadTelephony : DialpadTelephony {
         if (refuse) throw SecurityException()
     }
 
-    override suspend fun readImeis(): List<String?> {
+    override suspend fun readImeis(): ImeiResult {
         reads++
         if (refuse) throw SecurityException()
-        return slots
+        return if (missingRole) ImeiResult.MissingSmsRole else ImeiResult.Slots(slots)
     }
 }
 
@@ -114,14 +115,14 @@ class DialpadCodesTest {
         radio.setImei(1, "222222222222222")
         telecom.setDefaultDialerPackage(app.packageName)
         adapter.sendSpecialCode("001")
-        assertTrue(adapter.readImeis().isEmpty())
+        assertEquals(ImeiResult.MissingSmsRole, adapter.readImeis())
         telecom.setDefaultDialerPackage("other")
         sms.held = true
         assertTrue(runCatching { adapter.sendSpecialCode("002") }.isFailure)
         assertEquals(listOf("001"), radio.sentDialerSpecialCodes)
-        assertEquals(listOf("111111111111111", "222222222222222"), adapter.readImeis())
+        assertEquals(ImeiResult.Slots(listOf("111111111111111", "222222222222222")), adapter.readImeis())
         sms.held = false
-        assertTrue(adapter.readImeis().isEmpty())
+        assertEquals(ImeiResult.MissingSmsRole, adapter.readImeis())
     }
 
     @Test
@@ -202,17 +203,29 @@ class DialpadCodesTest {
     }
 
     @Test
+    fun missingMessagingRoleExplainsHowToSeeTheIdentifiers() {
+        system.missingRole = true
+        open()
+        paste("*#06#")
+        compose.onNodeWithText("default messaging app", substring = true).assertExists()
+        compose.onNodeWithText("Device information").assertExists()
+        compose.onNodeWithText("cannot read", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun emptyPartialAndDeniedResultsOfferDeviceInfoAndNeverDial() {
         open()
         for (slots in listOf(emptyList(), listOf("111111111111111", null), listOf(""))) {
             system.slots = slots
             paste("*#06#")
             compose.onNodeWithText("Device information").assertExists()
+            compose.onNodeWithText("cannot read all", substring = true).assertExists()
             if (slots.size == 2) compose.onNodeWithText("111111111111111").assertExists()
             compose.onNodeWithText("OK").performClick()
         }
         system.refuse = true
         paste("*#06#")
+        compose.onNodeWithText("cannot read all", substring = true).assertExists()
         compose.onNodeWithText("Device information").performClick()
         compose.runOnIdle {
             assertEquals(Settings.ACTION_DEVICE_INFO_SETTINGS, shadowOf(app).nextStartedActivity.action)

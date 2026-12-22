@@ -193,9 +193,8 @@ private fun ScheduleForm(composer: MessageComposer, old: ScheduledSms?, sendNow:
     var sim by rememberSaveable { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         val (active, initialSim) = composer.choices(old)
-        // Only ask on a new message when Android has no unambiguous default.
-        choices = if (old == null && initialSim != null) active.filter { it.subscriptionId == initialSim } else active
-        if (sim == null) sim = initialSim
+        choices = active
+        if (sim == null || active.none { it.subscriptionId == sim }) sim = initialSim
     }
     if (step == 1) {
         val date = rememberDatePickerState(initialSelectedDateMillis = day * 86_400_000L)
