@@ -1,9 +1,12 @@
 package org.jarsi.arkphone.ui.messages
 
+import android.app.Application
 import android.text.format.DateFormat
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.Date
@@ -21,6 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -163,6 +168,33 @@ class MessagesContentTest {
         composeRule.onNodeWithText("Matti").performClick()
         assertEquals(3L, toggled)
         assertEquals(null, opened)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp", application = Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowThreadSelectionKeepsItsFullTitleAndOriginalActions() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                MessagesContent(
+                    uiState = MessagesUiState(
+                        loading = false,
+                        conversations = listOf(item(), item(4)),
+                        hasReadSmsPermission = true,
+                        selectedThreadIds = setOf(3L),
+                    ),
+                    onQueryChange = {},
+                    onOpenThread = {},
+                    onNewMessage = {},
+                    onRequestPermission = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Select all").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Delete").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Copy").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Share").assertDoesNotExist()
     }
 
     @Test

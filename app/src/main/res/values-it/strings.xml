@@ -373,6 +373,7 @@
     <string name="imei_slot">IMEI %1$d</string>
     <string name="copy_code">Copia codice</string>
     <string name="code_copied">Codice copiato</string>
+    <string name="text_copied">Testo copiato</string>
     <plurals name="sms_remaining">
         <item quantity="one">Rimane %1$d carattere.</item>
         <item quantity="many">Rimangono %1$d caratteri.</item>

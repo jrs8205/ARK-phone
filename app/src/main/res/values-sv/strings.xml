@@ -365,6 +365,7 @@
     <string name="imei_slot">IMEI %1$d</string>
     <string name="copy_code">Kopiera kod</string>
     <string name="code_copied">Koden har kopierats</string>
+    <string name="text_copied">Texten har kopierats</string>
     <plurals name="sms_remaining">
         <item quantity="one">%1$d tecken kvar.</item>
         <item quantity="other">%1$d tecken kvar.</item>

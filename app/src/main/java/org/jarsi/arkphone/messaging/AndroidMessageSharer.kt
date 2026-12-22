@@ -27,9 +27,7 @@ class AndroidMessageSharer @Inject constructor(
 
     override suspend fun shareIntent(messages: List<Message>): Intent? =
         withContext(ioDispatcher) {
-            val text = messages.mapNotNull { it.body?.takeIf(String::isNotBlank) }
-                .joinToString("\n")
-                .takeIf { it.isNotEmpty() }
+            val text = messageText(messages)
             val images = copyPartsToShareDir(messages)
             when {
                 images.isEmpty() && text == null -> null

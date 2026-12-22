@@ -12,8 +12,10 @@ import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.ContactsContract.Contacts
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,7 +35,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.jarsi.arkphone.data.ArkPhoneDatabase
 import org.jarsi.arkphone.data.MessageOutbox
+import org.jarsi.arkphone.messaging.AndroidMessageSharer
 import org.jarsi.arkphone.messaging.AndroidScheduleDevice
+import org.jarsi.arkphone.messaging.MessageSharer
 import org.jarsi.arkphone.messaging.ScheduleDevice
 import org.jarsi.arkphone.messaging.ScheduleEngine
 import org.jarsi.arkphone.messaging.SmsSender
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayInputStream
 import java.util.Date
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
@@ -76,6 +81,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -113,6 +119,7 @@ class ConversationScreenTest {
         onRemoveAttachment: () -> Unit = {},
         selectedKeys: Set<MessageKey> = emptySet(),
         onToggleMessageSelection: (Message) -> Unit = {},
+        onClearSelection: () -> Unit = {},
         onDeleteSelected: () -> Unit = {},
         onShareSelected: () -> Unit = {},
         onRetry: (Message) -> Unit = {},
@@ -142,6 +149,7 @@ class ConversationScreenTest {
                 onRetryDownload = onRetryDownload,
                 onRemoveAttachment = onRemoveAttachment,
                 onToggleMessageSelection = onToggleMessageSelection,
+                onClearSelection = onClearSelection,
                 onDeleteSelected = onDeleteSelected,
                 onShareSelected = onShareSelected,
                 onCallNumber = onCallNumber,
@@ -288,6 +296,177 @@ class ConversationScreenTest {
         )
         composeRule.onNodeWithContentDescription("Share").performClick()
         assertEquals(true, shared)
+    }
+
+    private fun pictureOnly() = message(2, 2_000).copy(
+        isMms = true,
+        body = null,
+        attachments = listOf(MmsAttachment("content://mms/part/901", "image/jpeg")),
+    )
+
+    // Keep application startup jobs out of the selection tests. The screen fixture
+    // owns its in-memory database and drains it on the test dispatcher.
+    @Test
+    @Config(application = Application::class)
+    fun copyMatchesShareInConversationOrderAndEndsSelection() {
+        val selected = listOf(
+            message(4, 1_000, body = " First\nline "),
+            pictureOnly(),
+            message(3, 3_000, body = " \t\n"),
+            message(1, 4_000, body = "Last").copy(isMms = true),
+        )
+        // The unselected SMS has the same provider id as the selected picture.
+        val history = selected + message(2, 5_000, body = "Unselected")
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val sharer = AndroidMessageSharer(app, Dispatchers.Unconfined).apply { shareUriFor = Uri::fromFile }
+        withScheduleScreen(history = history, sharer = sharer) { model ->
+            fun selectInReverse() = composeRule.runOnIdle {
+                selected.asReversed().forEach(model::onToggleMessageSelection)
+            }
+            selectInReverse()
+            composeRule.onNodeWithContentDescription("Copy").performClick()
+            composeRule.onNodeWithContentDescription("Exit selection").assertDoesNotExist()
+            assertTrue(model.uiState.value.selectedMessageKeys.isEmpty())
+
+            val clip = requireNotNull(app.getSystemService(ClipboardManager::class.java).primaryClip)
+            assertEquals(1, clip.itemCount)
+            assertEquals("text/plain", clip.description.getMimeType(0))
+            val copied = clip.getItemAt(0).text.toString()
+            assertEquals(" First\nline \nLast", copied)
+
+            // Repeat the same selection and compare with the intent inside the system chooser.
+            shadowOf(app.contentResolver).registerInputStream(
+                Uri.parse(selected[1].attachments.single().partUri), ByteArrayInputStream(byteArrayOf(1)),
+            )
+            selectInReverse()
+            composeRule.onNodeWithContentDescription("Share").performClick()
+            composeRule.onNodeWithContentDescription("Exit selection").assertDoesNotExist()
+            val chooser = shadowOf(app).nextStartedActivity
+            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+            val share = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+            assertEquals("image/jpeg", share.type)
+            assertEquals(copied, share.getStringExtra(Intent.EXTRA_TEXT))
+        }
+    }
+
+    @Test
+    @Config(application = Application::class)
+    fun copyExcludesAnOutgoingRowOnceItsScheduleIsLoaded() {
+        val sms = message(1, 1_000, incoming = false, body = "Later")
+        val picture = pictureOnly()
+        withScheduleScreen(history = listOf(sms, picture)) { model ->
+            composeRule.runOnIdle {
+                model.onToggleMessageSelection(sms)
+                model.onToggleMessageSelection(picture)
+            }
+            composeRule.onNodeWithContentDescription("Copy").assertIsDisplayed()
+            val schedule = ScheduledSms(
+                requireNotNull(model.composer).draft.key, "0401234567", "Later", 20_000, 1,
+                "test-installation", 42, state = ScheduleState.UNKNOWN, providerId = sms.id,
+            )
+            scope.launch { dao.insert(schedule) }
+            drainOutbox()
+            composeRule.onNodeWithText("This message may not have been sent").assertIsNotEnabled()
+            composeRule.onNodeWithContentDescription("Copy").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("Share").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(application = Application::class)
+    fun pictureOnlySelectionKeepsShareAndDeleteWithoutCopy() {
+        val picture = pictureOnly()
+        setContent(listOf(picture), selectedKeys = setOf(picture.selectionKey))
+        composeRule.onNodeWithContentDescription("Copy").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Share").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithContentDescription("Delete").assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test
+    @Config(application = Application::class)
+    fun removingTheLastTextHidesCopyEvenWithWhitespaceSelected() {
+        val blank = message(1, 1_000, body = " \n\t")
+        val text = message(2, 2_000, body = "Hello")
+        withScheduleScreen(history = listOf(blank, text)) { model ->
+            composeRule.runOnIdle { model.onToggleMessageSelection(blank) }
+            composeRule.onNodeWithContentDescription("Share").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Copy").assertDoesNotExist()
+            composeRule.runOnIdle { model.onToggleMessageSelection(text) }
+            composeRule.onNodeWithContentDescription("Copy").assertIsDisplayed()
+            composeRule.runOnIdle { model.onToggleMessageSelection(text) }
+            composeRule.onNodeWithContentDescription("Copy").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(sdk = [32, 33], application = Application::class)
+    fun copyPreservesTheBodyBeforeClearingAndOnlyConfirmsBelowAndroid13() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        // MessageTimes registers a non-exported receiver. Robolectric on API 32
+        // does not grant the signature permission from the merged manifest.
+        if (Build.VERSION.SDK_INT < 33) {
+            shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        val body = "  First line\nSecond line  "
+        val item = message(1, 1_000, body = body)
+        var textAtClear: String? = null
+        setContent(
+            listOf(item),
+            selectedKeys = setOf(item.selectionKey),
+            onClearSelection = { textAtClear = clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
+        )
+        composeRule.onNodeWithContentDescription("Copy").performClick()
+        assertEquals(body, textAtClear)
+        val extras = clipboard.primaryClipDescription!!.extras
+        assertTrue(extras?.getBoolean("android.content.extra.IS_SENSITIVE") != true)
+        if (Build.VERSION.SDK_INT < 33) {
+            assertEquals("Text copied", ShadowToast.getTextOfLatestToast())
+            assertEquals(Toast.LENGTH_SHORT, ShadowToast.getLatestToast().duration)
+        } else {
+            assertNull(ShadowToast.getLatestToast())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w480dp-h800dp", application = Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectionShowsTheFullCountWhenItFits() {
+        val item = message(1, 1_000)
+        setContent(listOf(item), selectedKeys = setOf(item.selectionKey))
+        composeRule.onNodeWithText("1 selected").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp", application = Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowSelectionKeepsTheCountAndFourSeparateTargetsAtDoubleFontSize() {
+        val history = (1L..12L).map { message(it, it * 1_000) }
+        withScheduleScreen(fontScale = 2f, history = history) { model ->
+            composeRule.runOnIdle { history.forEach(model::onToggleMessageSelection) }
+            val screen = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+            val buttons = listOf("Exit selection", "Copy", "Share", "Delete").map {
+                composeRule.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
+            }
+            val number = composeRule.onNodeWithText("12", useUnmergedTree = true).assertIsDisplayed()
+            val count = number.fetchSemanticsNode().boundsInRoot
+            val layouts = mutableListOf<TextLayoutResult>()
+            number.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertEquals(2, layout.getLineEnd(0, visibleEnd = true))
+            assertTrue(layout.multiParagraph.maxIntrinsicWidth <= count.width)
+            assertTrue(layout.multiParagraph.height <= count.height)
+            composeRule.onNodeWithContentDescription("12 selected").assertIsDisplayed()
+            with(composeRule.density) {
+                assertEquals(320.dp.toPx(), screen.width, 1f)
+                buttons.forEach {
+                    assertTrue("Touch bounds $it", it.width >= 48.dp.toPx() - 1 && it.height >= 48.dp.toPx() - 1)
+                    assertTrue(it.left >= screen.left && it.right <= screen.right)
+                }
+            }
+            assertTrue(buttons[0].right <= count.left && count.right <= buttons[1].left)
+            assertTrue(buttons.zipWithNext().all { (left, right) -> left.right <= right.left })
+        }
     }
 
     @Test
@@ -789,6 +968,7 @@ class ConversationScreenTest {
         mms: FakeMmsSender = FakeMmsSender(),
         history: List<Message> = emptyList(),
         camera: CameraPhotos? = null,
+        sharer: MessageSharer = FakeMessageSharer(),
         check: MessageOutbox.(ConversationViewModel) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -811,7 +991,7 @@ class ConversationScreenTest {
             if (recipients.isEmpty()) messagesByThread[3L] = kotlinx.coroutines.flow.MutableStateFlow(listOf(message(1, 0)))
         }
         val model = ConversationViewModel(repo, FakeContactsRepository(), FakeBlockedNumbersRepository(),
-            sender, mms, role, FakeMessageSharer(), FakeMessageNotifier(), composer, camera)
+            sender, mms, role, sharer, FakeMessageNotifier(), composer, camera)
         try {
             composeRule.runOnUiThread { model.open(3L) }
             composeRule.setContent {

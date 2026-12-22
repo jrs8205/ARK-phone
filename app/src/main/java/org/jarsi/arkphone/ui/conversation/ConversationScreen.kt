@@ -1,6 +1,9 @@
 package org.jarsi.arkphone.ui.conversation
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
 import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.widget.Toast
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
@@ -110,6 +114,7 @@ import org.jarsi.arkphone.data.ScheduledSms
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
 import org.jarsi.arkphone.data.model.SimCard
+import org.jarsi.arkphone.messaging.messageText
 import org.jarsi.arkphone.util.isContactNumber
 import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.ContactMenuItems
@@ -273,7 +278,14 @@ fun ConversationContent(
                 SelectionTopBar(
                     count = uiState.selectedMessageKeys.size,
                     onClose = onClearSelection,
+                    compactCountWhenNeeded = true,
                 ) {
+                    val text = remember(uiState.messages, uiState.selectedMessageKeys) {
+                        messageText(uiState.selectedMessages)
+                    }
+                    if (text != null) {
+                        CopySelectionButton(text, onClearSelection)
+                    }
                     IconButton(onClick = onShareSelected) {
                         Icon(
                             Icons.Filled.Share,
@@ -454,6 +466,26 @@ fun ConversationContent(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun CopySelectionButton(text: String, onCopied: () -> Unit) {
+    val context = LocalContext.current
+    IconButton(onClick = {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return@IconButton
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", text))
+        } catch (_: RuntimeException) {
+            // A large selection can exceed the clipboard transaction limit. Keep it selected.
+            return@IconButton
+        }
+        onCopied()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(context, R.string.text_copied, Toast.LENGTH_SHORT).show()
+        }
+    }) {
+        Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.message_link_copy))
     }
 }
 
