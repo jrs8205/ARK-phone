@@ -46,7 +46,9 @@ Step-by-step instructions are in the [user guide](docs/USAGE.md#ark-internet-cal
 
 - Full in-call screen: mute, speaker, hold, keypad; the screen turns off
   against your cheek
-- Keypad with T9 search, speed dial and clipboard paste
+- Keypad with T9 search, speed dial, clipboard paste and hardware keyboard
+  input; `*#06#` shows the IMEI and secret codes such as `*#*#4636#*#*` run
+- App shortcuts on the launcher icon: New message, Keypad and Search
 - Recent calls with search, filters (missed, outgoing, blocked, WhatsApp) and
   grouping of repeated calls; WhatsApp calls in the history with a direct
   WhatsApp callback
@@ -70,10 +72,13 @@ Step-by-step instructions are in the [user guide](docs/USAGE.md#ark-internet-cal
 - Default SMS app: SMS and picture messages (MMS), including groups
 - Search, unread indicators, message times, delivery status, tappable links
   and numbers
-- Drafts for unsent text, and scheduled text messages
-- Notifications with quick reply and mark-as-read; blocked senders stay silent
-- Multi-select delete and share; share text and pictures from other apps
-  straight into ARK-phone
+- Drafts for unsent text, scheduled text messages and a character counter
+- A photo straight from the camera, and with two SIMs a choice of SIM for
+  each message
+- Notifications with quick reply, mark-as-read and a Copy code button for
+  verification codes; blocked senders stay silent
+- Multi-select copy, share and delete; share text and pictures from other
+  apps straight into ARK-phone
 
 ## Screenshots
 

@@ -62,7 +62,14 @@ call over the carrier again. Your code and links are kept.
 
 - **Keypad**: type a name or number; T9 matching finds contacts as you type.
   Long-press 2–9 to assign or dial a speed dial. Paste a number from the
-  clipboard with the paste button.
+  clipboard with the paste button. A Bluetooth or USB keyboard types into
+  the field too.
+- **Codes**: `*#06#` on the keypad shows the phone's IMEI (ARK-phone must be
+  the default SMS app to read it). Codes of the form `*#*#…#*#*`, such as
+  `*#*#4636#*#*`, open the phone's hidden menus as soon as the last `*` is
+  typed.
+- **App shortcuts**: a long press on the app icon opens New message, Keypad
+  or Search directly.
 - **In a call**: mute, speaker, hold and the keypad are on the call screen.
   The screen turns off when the phone is at your ear.
 - **Search**: the search field on the home screen finds contacts and calls by
@@ -113,9 +120,8 @@ access, which the screen asks for.
 With ARK-phone as the default SMS app, Messages shows your conversations with
 unread indicators and search. Picture messages (MMS) and group messages work
 in both directions; a failed picture download can be retried with a tap.
-Notifications offer quick reply and mark-as-read. Select several messages to
-delete or share them; text and pictures shared from other apps open a new
-message. Blocked senders never ring or notify.
+Notifications offer quick reply and mark-as-read. Text and pictures shared
+from other apps open a new message. Blocked senders never ring or notify.
 
 - **Times**: every message shows its clock time. The conversation list shows
   the time for today's messages and the date for older ones.
@@ -130,6 +136,20 @@ message. Blocked senders never ring or notify.
   the send time, the message goes out when the phone is on again, unless it
   is more than an hour late: then it is not sent, and a notification lets you
   send or edit it. Group and picture messages cannot be scheduled.
+- **Verification codes**: a message that carries a one-time code gets a
+  **Copy code** button on its notification. Unlock the phone to use it; the
+  message stays unread.
+- **Pictures**: tap the picture button and choose **Take a photo** or
+  **Choose a picture**. The photo is taken with the phone's camera app, so
+  ARK-phone asks for no camera permission.
+- **Length**: when a text message is close to its limit or needs more than
+  one part, the field shows the characters left and the number of parts,
+  for example `9 / 1`.
+- **Copy, share, delete**: long-press a message, select more if you like,
+  and use Copy, Share or Delete in the top bar. Several messages are copied
+  in the order of the conversation, one per line.
+- **Delete a conversation**: the trash icon in the top bar, or the menu,
+  deletes the whole conversation after a confirmation.
 - **Contact actions**: the conversation menu adds the number to your
   contacts, edits the contact or shows its card.
 
@@ -139,6 +159,10 @@ message. Blocked senders never ring or notify.
 in the history shows the SIM it used. **Settings → SIM cards** shows the
 operator, number, slot and country of each SIM, and opens the system's SIM
 settings.
+
+With two SIMs, a button above the message field shows the SIM a message
+goes out with; tap it to change. A conversation starts with the SIM its
+last message used, and a scheduled message keeps the SIM chosen for it.
 
 ## Backup and restore
 
