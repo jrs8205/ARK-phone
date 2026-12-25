@@ -111,6 +111,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.ScheduledSms
+import org.jarsi.arkphone.data.MessageTemplate
+import org.jarsi.arkphone.ui.components.MessageTemplatePicker
 import org.jarsi.arkphone.data.model.Message
 import org.jarsi.arkphone.data.model.MessageStatus
 import org.jarsi.arkphone.data.model.SimCard
@@ -129,6 +131,8 @@ fun ConversationScreen(
     onCall: (String) -> Unit,
     onOpenContact: (Long) -> Unit,
     onRetryDownload: (Long) -> Unit = {},
+    templates: List<MessageTemplate> = emptyList(),
+    fromTemplate: Boolean = false,
 ) {
     val composer = requireNotNull(viewModel.composer)
     var schedule by rememberSaveable { mutableStateOf(false) }
@@ -153,7 +157,7 @@ fun ConversationScreen(
         onPauseOrDispose { }
     }
     SimPicker(composer.sims)
-    ScheduleDialogs(composer, schedule, selected) {
+    ScheduleDialogs(composer, schedule, selected, fromTemplate) {
         schedule = false
         selected = null
     }
@@ -170,6 +174,7 @@ fun ConversationScreen(
                 message.subscriptionId == owner.subscriptionId
         }),
         editor = composer.draft,
+        templates = templates,
         scheduled = scheduled,
         exact = composer.exact,
         onScheduledClick = { selected = it },
@@ -258,6 +263,7 @@ fun ConversationContent(
     selectedSim: Int? = null,
     onChooseSim: () -> Unit = {},
     onTakePhoto: (() -> Unit)? = null,
+    templates: List<MessageTemplate> = emptyList(),
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -321,9 +327,11 @@ fun ConversationContent(
                 onRemoveAttachment = onRemoveAttachment,
                 initialText = initialComposerText,
                 onTakePhoto = onTakePhoto,
-                options = { text ->
+                templates = templates,
+                options = { text, pick ->
                     ComposerOptions(sims, selectedSim, onChooseSim,
-                        text.takeIf { uiState.address != null && !uiState.isGroup && uiState.attachedImageUri == null })
+                        text.takeIf { uiState.address != null && !uiState.isGroup && uiState.attachedImageUri == null },
+                        pick)
                 },
                 editor = editor,
                 scheduleEligible = scheduleEligible,
@@ -615,7 +623,8 @@ private fun ComposerRow(
     onPickImage: () -> Unit,
     onRemoveAttachment: () -> Unit,
     onTakePhoto: (() -> Unit)?,
-    options: @Composable (String) -> Unit,
+    templates: List<MessageTemplate>,
+    options: @Composable (String, (() -> Unit)?) -> Unit,
     initialText: String = "",
     editor: DraftEditor?,
     scheduleEligible: Boolean,
@@ -624,6 +633,21 @@ private fun ComposerRow(
     var local by remember { mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length))) }
     val field = editor?.value ?: local
     val enabled = enabledForThread && (editor == null || (editor.ready && editor.conflict == null))
+    val canInsert = enabled && templates.isNotEmpty() && editor?.busy != true
+    var picking by remember(canInsert) { mutableStateOf(false) }
+    if (picking) {
+        MessageTemplatePicker(templates, onDismiss = { picking = false }) { text ->
+            picking = false
+            if (text != null) {
+                val current = editor?.value ?: local
+                val position = current.selection.max
+                val insertion = if (position > 0 && !current.text[position - 1].isWhitespace()) " $text" else text
+                val next = TextFieldValue(current.text.replaceRange(position, position, insertion),
+                    TextRange(position + insertion.length))
+                if (editor == null) local = next else editor.change(next)
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -654,7 +678,7 @@ private fun ComposerRow(
                 }
             }
         }
-        options(field.text)
+        options(field.text, if (canInsert) ({ picking = true }) else null)
         val hasText = field.text.isNotBlank()
         val showClock = scheduleEligible && hasText
         val canSend = enabled && editor?.busy != true && (hasText || attachedImageUri != null)

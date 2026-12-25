@@ -320,7 +320,7 @@
     <string name="settings_backup_title">Резервная копия</string>
     <string name="settings_backup_description">Сохранить настройки и ARK-код в файл или восстановить их</string>
     <string name="backup_export_title">Сохранить резервную копию в файл</string>
-    <string name="backup_export_description">Настройки, правила блокировки, быстрый набор, ваш ARK-код со связанными контактами и журнал вызовов WhatsApp. Вызовы, сообщения и контакты остаются в резервной копии Android.</string>
+    <string name="backup_export_description">Настройки, правила блокировки, быстрый набор, шаблоны сообщений, ваш ARK-код со связанными контактами и журнал вызовов WhatsApp. Вызовы, сообщения и контакты остаются в резервной копии Android.</string>
     <string name="backup_password_switch">Защитить паролем</string>
     <string name="backup_password_hint">Пароль</string>
     <string name="backup_password_repeat_hint">Повторите пароль</string>
@@ -330,13 +330,13 @@
     <string name="backup_save_button">Сохранить…</string>
     <string name="backup_saved">Резервная копия сохранена</string>
     <string name="backup_restore_title">Восстановить из файла</string>
-    <string name="backup_restore_description">Заменяет текущие настройки, правила, ARK-код и связанные контакты теми, что в файле.</string>
+    <string name="backup_restore_description">Заменяет текущие настройки, правила, ARK-код и связанные контакты теми, что в файле. Шаблоны сообщений заменяются, только если они есть в файле.</string>
     <string name="backup_choose_file">Выбрать файл…</string>
     <string name="backup_file_chosen">Файл выбран</string>
     <string name="backup_file_encrypted">Этот файл защищён паролем</string>
     <string name="backup_restore_button">Восстановить</string>
     <string name="backup_restore_confirm_title">Восстановить резервную копию?</string>
-    <string name="backup_restore_confirm_text">Текущие настройки, правила блокировки, ARK-код и связанные контакты будут заменены. Используйте ARK-код только на одном телефоне; на другом телефоне нужно создать новый код.</string>
+    <string name="backup_restore_confirm_text">Текущие настройки, правила блокировки, ARK-код и связанные контакты будут заменены. Используйте ARK-код только на одном телефоне; на другом телефоне нужно создать новый код. Шаблоны сообщений заменяются, только если они есть в файле.</string>
     <string name="backup_restore_details_identity">Файл содержит ARK-код %1$s. Связанных контактов: %2$d.</string>
     <string name="backup_restore_details_no_identity">Файл не содержит ARK-кода. Связанных контактов: %1$d.</string>
     <string name="backup_restored">Резервная копия восстановлена</string>
@@ -397,4 +397,22 @@
     <string name="take_photo">Сделать фото</string>
     <string name="choose_picture">Выбрать изображение</string>
     <string name="imei_sms_role">ARK-телефон может показать IMEI, если выбран приложением для SMS по умолчанию.</string>
+
+    <string name="dialpad_sms">SMS</string>
+    <string name="template_count">%1$d / %2$d</string>
+    <string name="message_templates">Шаблоны сообщений</string>
+    <string name="template_help">Сохраняйте часто используемые тексты и вставляйте их при написании сообщений.</string>
+    <string name="template_add">Добавить шаблон</string>
+    <string name="template_edit">Изменить шаблон</string>
+    <string name="template_name">Название (необязательно)</string>
+    <string name="template_text">Текст сообщения</string>
+    <string name="template_save">Сохранить</string>
+    <string name="template_delete">Удалить шаблон?</string>
+    <string name="template_limit">Достигнут лимит шаблонов (%1$d).</string>
+    <string name="template_error">Не удалось обновить шаблоны. Повторите попытку.</string>
+    <string name="template_replace">Заменить черновик</string>
+    <string name="template_empty">Пустое сообщение</string>
+    <string name="template_chat">Открыть чат</string>
+    <string name="dialpad_sms_role">Чтобы написать сообщение, выберите ARK Phone как приложение для SMS по умолчанию.</string>
+    <string name="dialpad_sms_failed">Не удалось открыть переписку.</string>
 </resources>

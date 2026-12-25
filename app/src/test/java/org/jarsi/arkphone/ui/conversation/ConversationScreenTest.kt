@@ -969,6 +969,9 @@ class ConversationScreenTest {
         history: List<Message> = emptyList(),
         camera: CameraPhotos? = null,
         sharer: MessageSharer = FakeMessageSharer(),
+        prefill: String? = null,
+        existing: String? = null,
+        keypad: Boolean = false,
         check: MessageOutbox.(ConversationViewModel) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -993,15 +996,22 @@ class ConversationScreenTest {
         val model = ConversationViewModel(repo, FakeContactsRepository(), FakeBlockedNumbersRepository(),
             sender, mms, role, sharer, FakeMessageNotifier(), composer, camera)
         try {
-            composeRule.runOnUiThread { model.open(3L) }
+            if (existing != null) {
+                scope.launch {
+                    store.dao.save(org.jarsi.arkphone.data.MessageDraft(
+                        store.resolveKey(recipients), recipients, existing, 42L))
+                }
+                composeRule.runOnUiThread { outboxDispatcher.scheduler.runCurrent() }
+            }
+            composeRule.runOnUiThread { model.open(3L, prefill, fromKeypad = keypad) }
             composeRule.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                    ConversationScreen(model, {}, {}, {})
+                    ConversationScreen(model, {}, {}, {}, fromTemplate = keypad && prefill != null)
                 }
             }
             drainOutbox()
-            assertEquals(false, model.uiState.value.loading)
-            assertEquals(recipients.isNotEmpty(), composer.draft.ready)
+            if (!model.keypadUnavailable.value) assertEquals(false, model.uiState.value.loading)
+            assertEquals(recipients.isNotEmpty() && !model.keypadUnavailable.value, composer.draft.ready)
             store.check(model)
         } finally {
             model.viewModelScope.cancel()
@@ -1010,6 +1020,57 @@ class ConversationScreenTest {
             db.close()
         }
     }
+
+    @Test
+    fun keypadTemplateShowsKeepAndReplaceWithoutSending() {
+        val sender = FakeSmsSender()
+        withScheduleScreen(sender = sender, prefill = "Template", existing = "Draft text", keypad = true) {
+            composeRule.onNodeWithText("Keep draft").assertExists()
+            composeRule.onNodeWithText("Use shared text").assertDoesNotExist()
+            composeRule.onNodeWithText("Replace draft").performClick()
+            drainOutbox()
+            composeRule.onNodeWithTag("composer_input").assertTextContains("Template")
+            assertTrue(sender.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun keypadKeepLeavesTheOriginalVisible() =
+        withScheduleScreen(prefill = "Template", existing = "Original", keypad = true) {
+            composeRule.onNodeWithText("Keep draft").performClick()
+            composeRule.onNodeWithTag("composer_input").assertTextContains("Original")
+        }
+
+    @Test
+    fun sharingKeepsItsOwnQuestion() =
+        withScheduleScreen(prefill = "Shared", existing = "Original") {
+            composeRule.onNodeWithText("Use shared text").performClick()
+            composeRule.onNodeWithTag("composer_input").assertTextContains("Shared")
+        }
+
+    @Test
+    fun keypadFreshPrefillDoesNotSendOrLoseSimChoice() {
+        val sender = FakeSmsSender()
+        withScheduleScreen(sender = sender, sims = FakeSimRepository(cards(3, 5)),
+            prefill = "Trip\n🙂", keypad = true) {
+            composeRule.onNodeWithTag("composer_input").assertTextContains("Trip\n🙂")
+            composeRule.onNodeWithTag("composer_sim").assertIsEnabled()
+            assertTrue(sender.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun unexpectedGroupCannotReceiveKeypadText() =
+        withScheduleScreen(recipients = listOf("0401234567", "0411234567"), prefill = "Template", keypad = true) { model ->
+            assertTrue(model.keypadUnavailable.value)
+            assertEquals("", requireNotNull(model.composer).draft.value.text)
+        }
+
+    @Test
+    fun missingKeypadRecipientReportsFailureEvenWithAnOldMessage() =
+        withScheduleScreen(recipients = emptyList(), prefill = "Template", keypad = true) { model ->
+            assertTrue(model.keypadUnavailable.value)
+        }
 
     @Test
     fun longPressRequestsSchedulingAndNeverAlsoSends() {

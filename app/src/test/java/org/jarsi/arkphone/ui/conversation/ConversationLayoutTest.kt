@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -11,6 +12,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.jarsi.arkphone.data.model.SimCard
+import org.jarsi.arkphone.data.MessageTemplate
+import androidx.compose.ui.text.TextRange
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -134,6 +137,49 @@ class ConversationLayoutTest {
 
     @Test @Config(qualifiers = "w200dp-h800dp") fun counter200() = verifyCounter()
     @Test @Config(qualifiers = "w280dp-h800dp") fun counter280() = verifyCounter()
+
+    @Test
+    fun insertingTemplatesPreservesTheSelectionAndDoesNotSend() {
+        val rows = mutableStateOf(emptyList<MessageTemplate>())
+        compose.setContent {
+            ConversationContent(state.value, {}, {}, {}, {}, {}, onSendText = { fail("unexpected send") },
+                initialComposerText = "abcd", templates = rows.value)
+        }
+        compose.onNodeWithContentDescription("Message templates").assertDoesNotExist()
+        compose.runOnIdle { rows.value = listOf(MessageTemplate("1", "Trip", "Å🙂")) }
+        val field = compose.onNodeWithTag("composer_input")
+        fun insert(selection: TextRange, expected: String, cursor: Int) {
+            field.performTextInputSelection(selection)
+            compose.onNodeWithContentDescription("Message templates").performClick()
+            compose.onNodeWithText("Trip").performClick()
+            field.assertTextEquals(expected)
+            assertEquals(TextRange(cursor), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        }
+        insert(TextRange(1), "a Å🙂bcd", 5)
+        insert(TextRange(7, 5), "a Å🙂bc Å🙂d", 11)
+    }
+
+    @Test
+    fun templateSpacingDependsOnTheCharacterBeforeTheCursor() {
+        compose.setContent {
+            ConversationContent(state.value, {}, {}, {}, {}, {},
+                templates = listOf(MessageTemplate("1", "Trip", "Olen tulossa.")))
+        }
+        val field = compose.onNodeWithTag("composer_input")
+        fun insert(before: String, position: Int, expected: String, cursor: Int) {
+            field.performTextReplacement(before)
+            field.performTextInputSelection(TextRange(position))
+            compose.onNodeWithContentDescription("Message templates").performClick()
+            compose.onNodeWithText("Trip").performClick()
+            field.assertTextEquals(expected)
+            assertEquals(TextRange(cursor), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        }
+        insert("", 0, "Olen tulossa.", 13)
+        insert("End", 0, "Olen tulossa.End", 13)
+        insert("A\nB", 2, "A\nOlen tulossa.B", 15)
+        insert("A ", 2, "A Olen tulossa.", 15)
+        insert("A.", 2, "A. Olen tulossa.", 16)
+    }
 
     @Test
     fun pickerRemainsDirectWhenNoCameraCanHandleCapture() {

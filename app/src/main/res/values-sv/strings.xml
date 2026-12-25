@@ -304,7 +304,7 @@
     <string name="settings_backup_title">Säkerhetskopia</string>
     <string name="settings_backup_description">Spara inställningarna och ARK-koden i en fil, eller återställ dem</string>
     <string name="backup_export_title">Spara säkerhetskopia till fil</string>
-    <string name="backup_export_description">Inställningar, blockeringsregler, snabbval, din ARK-kod med länkade kontakter samt WhatsApp-samtalsloggen. Samtal, meddelanden och kontakter stannar i Androids egen säkerhetskopia.</string>
+    <string name="backup_export_description">Inställningar, blockeringsregler, snabbval, meddelandemallar, din ARK-kod med länkade kontakter samt WhatsApp-samtalsloggen. Samtal, meddelanden och kontakter stannar i Androids egen säkerhetskopia.</string>
     <string name="backup_password_switch">Skydda med lösenord</string>
     <string name="backup_password_hint">Lösenord</string>
     <string name="backup_password_repeat_hint">Upprepa lösenordet</string>
@@ -314,13 +314,13 @@
     <string name="backup_save_button">Spara…</string>
     <string name="backup_saved">Säkerhetskopian sparades</string>
     <string name="backup_restore_title">Återställ från fil</string>
-    <string name="backup_restore_description">Ersätter nuvarande inställningar, regler, ARK-kod och länkade kontakter med dem i filen.</string>
+    <string name="backup_restore_description">Ersätter nuvarande inställningar, regler, ARK-kod och länkade kontakter med dem i filen. Meddelandemallarna ersätts bara om de ingår i filen.</string>
     <string name="backup_choose_file">Välj fil…</string>
     <string name="backup_file_chosen">Fil vald</string>
     <string name="backup_file_encrypted">Den här filen är lösenordsskyddad</string>
     <string name="backup_restore_button">Återställ</string>
     <string name="backup_restore_confirm_title">Återställa säkerhetskopian?</string>
-    <string name="backup_restore_confirm_text">Dina nuvarande inställningar, blockeringsregler, ARK-kod och länkade kontakter ersätts. Använd en ARK-kod bara i en telefon; den andra telefonen måste skapa en ny kod.</string>
+    <string name="backup_restore_confirm_text">Dina nuvarande inställningar, blockeringsregler, ARK-kod och länkade kontakter ersätts. Använd en ARK-kod bara i en telefon; den andra telefonen måste skapa en ny kod. Meddelandemallarna ersätts bara om de ingår i filen.</string>
     <string name="backup_restore_details_identity">Filen innehåller ARK-koden %1$s. Länkade kontakter: %2$d.</string>
     <string name="backup_restore_details_no_identity">Filen innehåller ingen ARK-kod. Länkade kontakter: %1$d.</string>
     <string name="backup_restored">Säkerhetskopian återställdes</string>
@@ -377,4 +377,22 @@
     <string name="take_photo">Ta ett foto</string>
     <string name="choose_picture">Välj en bild</string>
     <string name="imei_sms_role">ARK-telefon kan visa IMEI-numret när den är din standardapp för sms.</string>
+
+    <string name="dialpad_sms">SMS</string>
+    <string name="template_count">%1$d / %2$d</string>
+    <string name="message_templates">Meddelandemallar</string>
+    <string name="template_help">Spara texter du ofta använder och infoga dem när du skriver ett meddelande.</string>
+    <string name="template_add">Lägg till mall</string>
+    <string name="template_edit">Redigera mall</string>
+    <string name="template_name">Namn (valfritt)</string>
+    <string name="template_text">Meddelandetext</string>
+    <string name="template_save">Spara</string>
+    <string name="template_delete">Ta bort mallen?</string>
+    <string name="template_limit">Du har nått gränsen för antalet mallar (%1$d).</string>
+    <string name="template_error">Det gick inte att uppdatera mallarna. Försök igen.</string>
+    <string name="template_replace">Ersätt utkast</string>
+    <string name="template_empty">Tomt meddelande</string>
+    <string name="template_chat">Öppna chatt</string>
+    <string name="dialpad_sms_role">Ange ARK Phone som standardapp för meddelanden för att skriva ett meddelande.</string>
+    <string name="dialpad_sms_failed">Det gick inte att öppna konversationen.</string>
 </resources>

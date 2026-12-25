@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import org.jarsi.arkphone.data.MessageTemplate
 
 /** One preferences entry, typed so it can be written back exactly as it was. */
 data class BackupPreference(val key: String, val type: Type, val value: Any) {
@@ -57,15 +58,19 @@ data class BackupSnapshot(
     val preferences: List<BackupPreference>,
     val arkLinks: List<BackupArkLink>,
     val whatsAppCalls: List<BackupWhatsAppCall>,
+    // Missing in 1.30 and older. An explicit empty array clears the list.
+    val messageTemplates: List<MessageTemplate>? = null,
 ) {
     fun toJson(): JsonObject = JsonObject(
-        mapOf(
+        mutableMapOf<String, JsonElement>(
             "createdAtMillis" to JsonPrimitive(createdAtMillis),
             "appVersion" to JsonPrimitive(appVersion),
             "preferences" to JsonArray(preferences.map { it.toJson() }),
             "arkLinks" to JsonArray(arkLinks.map { it.toJson() }),
             "whatsAppCalls" to JsonArray(whatsAppCalls.map { it.toJson() }),
-        ),
+        ).apply {
+            messageTemplates?.let { put("messageTemplates", MessageTemplate.encode(it)) }
+        },
     )
 
     companion object {
@@ -76,6 +81,7 @@ data class BackupSnapshot(
             preferences = json.required("preferences").jsonArray.map { preferenceFromJson(it.jsonObject) },
             arkLinks = json.required("arkLinks").jsonArray.map { arkLinkFromJson(it.jsonObject) },
             whatsAppCalls = json.required("whatsAppCalls").jsonArray.map { whatsAppCallFromJson(it.jsonObject) },
+            messageTemplates = (json["messageTemplates"] as? JsonArray)?.let(MessageTemplate::decode),
         )
     }
 }

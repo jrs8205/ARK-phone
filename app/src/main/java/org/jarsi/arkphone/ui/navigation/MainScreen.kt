@@ -118,6 +118,8 @@ fun MainScreen(
                 )
                 MainTab.KEYPAD -> DialpadScreen(
                     onCall = onCall,
+                    onRequestSmsRole = onRequestSmsRole,
+                    onRequestSmsPermission = onRequestSmsPermission,
                     initialNumber = requestedNumber,
                     onInitialNumberConsumed = onRequestedNumberConsumed,
                     onVoicemail = onVoicemail,

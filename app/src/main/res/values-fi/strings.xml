@@ -304,7 +304,7 @@
     <string name="settings_backup_title">Varmuuskopio</string>
     <string name="settings_backup_description">Tallenna asetukset ja ARK-koodi tiedostoon tai palauta ne</string>
     <string name="backup_export_title">Tallenna varmuuskopio tiedostoon</string>
-    <string name="backup_export_description">Asetukset, estosäännöt, pikavalinnat, oma ARK-koodi linkitettyine yhteystietoineen sekä WhatsApp-puheluloki. Puhelut, viestit ja yhteystiedot pysyvät Androidin omassa varmuuskopiossa.</string>
+    <string name="backup_export_description">Asetukset, estosäännöt, pikavalinnat, viestipohjat, oma ARK-koodi linkitettyine yhteystietoineen sekä WhatsApp-puheluloki. Puhelut, viestit ja yhteystiedot pysyvät Androidin omassa varmuuskopiossa.</string>
     <string name="backup_password_switch">Suojaa salasanalla</string>
     <string name="backup_password_hint">Salasana</string>
     <string name="backup_password_repeat_hint">Toista salasana</string>
@@ -314,13 +314,13 @@
     <string name="backup_save_button">Tallenna…</string>
     <string name="backup_saved">Varmuuskopio tallennettu</string>
     <string name="backup_restore_title">Palauta tiedostosta</string>
-    <string name="backup_restore_description">Korvaa nykyiset asetukset, säännöt, ARK-koodin ja linkitetyt yhteystiedot tiedoston sisällöllä.</string>
+    <string name="backup_restore_description">Korvaa nykyiset asetukset, säännöt, ARK-koodin ja linkitetyt yhteystiedot tiedoston sisällöllä. Viestipohjat korvataan vain, jos ne sisältyvät tiedostoon.</string>
     <string name="backup_choose_file">Valitse tiedosto…</string>
     <string name="backup_file_chosen">Tiedosto valittu</string>
     <string name="backup_file_encrypted">Tämä tiedosto on suojattu salasanalla</string>
     <string name="backup_restore_button">Palauta</string>
     <string name="backup_restore_confirm_title">Palautetaanko varmuuskopio?</string>
-    <string name="backup_restore_confirm_text">Nykyiset asetukset, estosäännöt, ARK-koodi ja linkitetyt yhteystiedot korvataan. Käytä ARK-koodia vain yhdessä puhelimessa; toisen puhelimen on luotava uusi koodi.</string>
+    <string name="backup_restore_confirm_text">Nykyiset asetukset, estosäännöt, ARK-koodi ja linkitetyt yhteystiedot korvataan. Käytä ARK-koodia vain yhdessä puhelimessa; toisen puhelimen on luotava uusi koodi. Viestipohjat korvataan vain, jos ne sisältyvät tiedostoon.</string>
     <string name="backup_restore_details_identity">Tiedostossa on ARK-koodi %1$s. Linkitettyjä yhteystietoja: %2$d.</string>
     <string name="backup_restore_details_no_identity">Tiedostossa ei ole ARK-koodia. Linkitettyjä yhteystietoja: %1$d.</string>
     <string name="backup_restored">Varmuuskopio palautettu</string>
@@ -377,4 +377,22 @@
     <string name="take_photo">Ota kuva</string>
     <string name="choose_picture">Valitse kuva</string>
     <string name="imei_sms_role">ARK-puhelin voi näyttää IMEI-tunnuksen, kun se on oletusviestisovellus.</string>
+
+    <string name="dialpad_sms">SMS</string>
+    <string name="template_count">%1$d / %2$d</string>
+    <string name="message_templates">Viestipohjat</string>
+    <string name="template_help">Tallenna usein käyttämäsi tekstit ja lisää ne viestiin kirjoittaessasi.</string>
+    <string name="template_add">Lisää viestipohja</string>
+    <string name="template_edit">Muokkaa viestipohjaa</string>
+    <string name="template_name">Nimi (valinnainen)</string>
+    <string name="template_text">Viestin teksti</string>
+    <string name="template_save">Tallenna</string>
+    <string name="template_delete">Poistetaanko viestipohja?</string>
+    <string name="template_limit">Viestipohjien enimmäismäärä on täynnä (%1$d).</string>
+    <string name="template_error">Viestipohjien päivitys epäonnistui. Yritä uudelleen.</string>
+    <string name="template_replace">Korvaa luonnos</string>
+    <string name="template_empty">Tyhjä viesti</string>
+    <string name="template_chat">Avaa keskustelu</string>
+    <string name="dialpad_sms_role">Aseta ARK-puhelin oletusviestisovellukseksi, jotta voit kirjoittaa viestin.</string>
+    <string name="dialpad_sms_failed">Keskustelua ei voitu avata.</string>
 </resources>

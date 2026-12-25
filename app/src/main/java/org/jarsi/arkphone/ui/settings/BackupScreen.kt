@@ -244,7 +244,7 @@ fun BackupContent(
             onDismissRequest = onDismissPreview,
             title = { Text(stringResource(R.string.backup_restore_confirm_title)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(previewText(preview))
                     Text(stringResource(R.string.backup_restore_confirm_text))
                 }

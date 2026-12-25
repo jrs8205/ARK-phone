@@ -25,6 +25,11 @@ val CallGreen = Color(0xFF188038)
 // First same-hue sRGB step to reach 3:1 on Material's dark high card (#2B2930).
 internal val CallIconGreen = Color(0xFF19843A)
 
+internal val WhatsAppDarkContainer = Color(0xFF153D29)
+internal val WhatsAppOnDarkContainer = Color(0xFFC0F8CD)
+internal val WhatsAppLightContainer = Color(0xFFDCF9E2)
+internal val WhatsAppOnLightContainer = Color(0xFF075C2C)
+
 /** Dynamic palettes vary. Keep the button green whenever the actual surface permits it. */
 internal fun callIconTint(surface: Color): Color {
     val background = surface.luminance() + 0.05f

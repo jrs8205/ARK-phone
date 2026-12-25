@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -25,11 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,21 +35,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.launch
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.data.MessageTemplate
 import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
-import org.jarsi.arkphone.ui.theme.CallGreen
 
 @Composable
 fun DialpadScreen(
@@ -62,8 +60,30 @@ fun DialpadScreen(
     initialNumber: String? = null,
     onInitialNumberConsumed: () -> Unit = {},
     onVoicemail: () -> Unit = {},
+    onRequestSmsRole: () -> Unit = {},
+    onRequestSmsPermission: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val messaging = viewModel.messaging
+    val templates = messaging?.templates?.collectAsStateWithLifecycle(initialValue = null)?.value
+    val raw = viewModel.field.text.toString()
+    // Keep the last layout while checking an edit. Only the current check can enable it.
+    var target by remember(messaging) { mutableStateOf<DialpadTarget?>(null) }
+    var targetReady by remember(raw, messaging) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LifecycleResumeEffect(raw, messaging) {
+        val job = scope.launch {
+            val result = messaging?.resolve(raw)
+            if (viewModel.field.text.toString() == raw) {
+                target = result
+                targetReady = true
+            }
+        }
+        onPauseOrDispose {
+            job.cancel()
+            targetReady = false
+        }
+    }
     LaunchedEffect(initialNumber) {
         if (initialNumber != null) {
             viewModel.setNumber(initialNumber)
@@ -111,6 +131,12 @@ fun DialpadScreen(
                 else Toast.makeText(context, R.string.dialpad_type_code, Toast.LENGTH_SHORT).show()
             },
             onSuggestion = { number -> viewModel.setNumber(number) },
+            target = target.takeIf { templates != null },
+            targetReady = targetReady,
+            templates = templates.orEmpty(),
+            onSms = { number, body ->
+                messaging?.openSms(context, number, body, onRequestSmsRole, onRequestSmsPermission)
+            },
             onClear = viewModel::onClear,
             onVoicemail = onVoicemail,
             onSpeedDial = { digit ->
@@ -153,6 +179,10 @@ fun DialpadContent(
     onVoicemail: () -> Unit = {},
     onSpeedDial: (Int) -> Unit = {},
     onClear: () -> Unit = {},
+    target: DialpadTarget? = null,
+    targetReady: Boolean = true,
+    templates: List<MessageTemplate> = emptyList(),
+    onSms: (String, String?) -> Unit = { _, _ -> },
 ) {
     val haptics = rememberHaptics()
     Column(
@@ -218,16 +248,9 @@ fun DialpadContent(
             }
         }
         DialpadGrid(onKey = onKey, onVoicemail = onVoicemail, onSpeedDial = onSpeedDial)
-        FloatingActionButton(
-            containerColor = CallGreen,
-            contentColor = Color.White,
-            onClick = {
-                haptics.confirm()
-                onCall()
-            },
-            modifier = Modifier.padding(top = 16.dp).size(72.dp),
-        ) {
-            Icon(Icons.Filled.Call, contentDescription = stringResource(R.string.dialpad_call))
+        DialpadMessageRow(field, target, templates, onSms, targetReady) {
+            haptics.confirm()
+            onCall()
         }
     }
 }

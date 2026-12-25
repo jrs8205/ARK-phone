@@ -304,7 +304,7 @@
     <string name="settings_backup_title">Varukoopia</string>
     <string name="settings_backup_description">Salvesta seaded ja ARK-kood faili või taasta need</string>
     <string name="backup_export_title">Salvesta varukoopia faili</string>
-    <string name="backup_export_description">Seaded, blokeerimisreeglid, kiirvalimised, sinu ARK-kood koos seotud kontaktidega ja WhatsAppi kõnelogi. Kõned, sõnumid ja kontaktid jäävad Androidi enda varukoopiasse.</string>
+    <string name="backup_export_description">Seaded, blokeerimisreeglid, kiirvalimised, sõnumimallid, sinu ARK-kood koos seotud kontaktidega ja WhatsAppi kõnelogi. Kõned, sõnumid ja kontaktid jäävad Androidi enda varukoopiasse.</string>
     <string name="backup_password_switch">Kaitse parooliga</string>
     <string name="backup_password_hint">Parool</string>
     <string name="backup_password_repeat_hint">Korda parooli</string>
@@ -314,13 +314,13 @@
     <string name="backup_save_button">Salvesta…</string>
     <string name="backup_saved">Varukoopia salvestatud</string>
     <string name="backup_restore_title">Taasta failist</string>
-    <string name="backup_restore_description">Asendab praegused seaded, reeglid, ARK-koodi ja seotud kontaktid failis olevatega.</string>
+    <string name="backup_restore_description">Asendab praegused seaded, reeglid, ARK-koodi ja seotud kontaktid failis olevatega. Sõnumimallid asendatakse ainult siis, kui fail neid sisaldab.</string>
     <string name="backup_choose_file">Vali fail…</string>
     <string name="backup_file_chosen">Fail valitud</string>
     <string name="backup_file_encrypted">See fail on parooliga kaitstud</string>
     <string name="backup_restore_button">Taasta</string>
     <string name="backup_restore_confirm_title">Kas taastada varukoopia?</string>
-    <string name="backup_restore_confirm_text">Sinu praegused seaded, blokeerimisreeglid, ARK-kood ja seotud kontaktid asendatakse. Kasuta ARK-koodi ainult ühes telefonis; teine telefon peab looma uue koodi.</string>
+    <string name="backup_restore_confirm_text">Sinu praegused seaded, blokeerimisreeglid, ARK-kood ja seotud kontaktid asendatakse. Kasuta ARK-koodi ainult ühes telefonis; teine telefon peab looma uue koodi. Sõnumimallid asendatakse ainult siis, kui fail neid sisaldab.</string>
     <string name="backup_restore_details_identity">Fail sisaldab ARK-koodi %1$s. Seotud kontakte: %2$d.</string>
     <string name="backup_restore_details_no_identity">Fail ei sisalda ARK-koodi. Seotud kontakte: %1$d.</string>
     <string name="backup_restored">Varukoopia taastatud</string>
@@ -377,4 +377,22 @@
     <string name="take_photo">Tee foto</string>
     <string name="choose_picture">Vali pilt</string>
     <string name="imei_sms_role">ARK-telefon saab näidata IMEI-koodi, kui see on määratud vaikesõnumirakenduseks.</string>
+
+    <string name="dialpad_sms">SMS</string>
+    <string name="template_count">%1$d / %2$d</string>
+    <string name="message_templates">Sõnumimallid</string>
+    <string name="template_help">Salvesta sageli kasutatavad tekstid ja lisa need sõnumi kirjutamisel.</string>
+    <string name="template_add">Lisa mall</string>
+    <string name="template_edit">Muuda malli</string>
+    <string name="template_name">Nimi (valikuline)</string>
+    <string name="template_text">Sõnumi tekst</string>
+    <string name="template_save">Salvesta</string>
+    <string name="template_delete">Kas kustutada mall?</string>
+    <string name="template_limit">Mallide ülempiir on saavutatud (%1$d).</string>
+    <string name="template_error">Malle ei saanud uuendada. Proovi uuesti.</string>
+    <string name="template_replace">Asenda mustand</string>
+    <string name="template_empty">Tühi sõnum</string>
+    <string name="template_chat">Ava vestlus</string>
+    <string name="dialpad_sms_role">Sõnumi kirjutamiseks määra ARK Phone vaikesõnumirakenduseks.</string>
+    <string name="dialpad_sms_failed">Vestlust ei saanud avada.</string>
 </resources>

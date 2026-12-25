@@ -34,6 +34,8 @@ class MessagingNavigator @Inject constructor(
         initialBody: String? = null,
         initialImage: Uri? = null,
         fromLocalRow: Boolean = false,
+        fromKeypad: Boolean = false,
+        onFailure: (() -> Unit)? = null,
     ) {
         // Contact cards hand over display formatting; the send side resolves
         // its provider thread from normalized numbers, so the opened thread
@@ -44,7 +46,10 @@ class MessagingNavigator @Inject constructor(
         val recipients = numbers
             .map { if (fromLocalRow) it else PhoneNumberUtils.normalizeNumber(it) }
             .filter { it.isNotBlank() }
-        if (recipients.isEmpty()) return
+        if (recipients.isEmpty()) {
+            onFailure?.invoke()
+            return
+        }
         scope.launch {
             val threadId = withContext(ioDispatcher) {
                 runCatching {
@@ -54,16 +59,21 @@ class MessagingNavigator @Inject constructor(
                         Telephony.Threads.getOrCreateThreadId(appContext, recipients.toSet())
                     }
                 }.getOrNull()
-            } ?: return@launch
+            }
+            if (threadId == null || (threadId < 0 && onFailure != null)) {
+                onFailure?.invoke()
+                return@launch
+            }
             runCatching {
                 val intent = ConversationActivity.intent(context, threadId, initialBody, initialImage)
+                if (fromKeypad) intent.putExtra(ConversationActivity.EXTRA_KEYPAD, true)
                 if (context !is android.app.Activity) {
                     // Starting from a non-activity context (the sharing
                     // activity died mid-share) is refused without a task.
                     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
-            }
+            }.onFailure { onFailure?.invoke() }
         }
     }
 }

@@ -8,6 +8,8 @@ import org.jarsi.arkphone.data.model.ContactAppAction
 
 data class ChatLink(val packageName: String, val uri: Uri, val label: String = packageName) {
     fun intent(): Intent = Intent(Intent.ACTION_VIEW, uri).setPackage(packageName)
+    internal fun withText(text: String): ChatLink =
+        copy(uri = uri.buildUpon().appendQueryParameter("text", text).build())
 }
 
 /** Only test local handlers. No browser fallback or remote account discovery. */

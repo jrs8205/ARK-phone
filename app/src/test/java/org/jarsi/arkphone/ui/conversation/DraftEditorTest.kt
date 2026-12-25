@@ -100,6 +100,27 @@ class DraftEditorTest {
     }
 
     @Test
+    fun emptyIdenticalKeepAndReplacePreserveTheRightDraft() = runTest {
+        val store = outbox()
+        val fresh = DraftEditor(store)
+        fresh.load(numbers, "Original")
+        store.locked { assertEquals("Original", dao.draft(key)?.body) }
+        for (incoming in listOf(null, "Original", "Template")) {
+            val editor = DraftEditor(store)
+            editor.load(numbers, incoming)
+            assertEquals(incoming == "Template", editor.conflict != null)
+            editor.chooseAlternative(false)
+            assertEquals("Original", editor.value.text)
+            assertEquals("Original", dao.draft(key)?.body)
+        }
+        val replace = DraftEditor(store)
+        replace.load(numbers, "Template")
+        replace.chooseAlternative(true)
+        assertEquals("Template", replace.value.text)
+        store.locked { assertEquals("Template", dao.draft(key)?.body) }
+    }
+
+    @Test
     fun conflictRequiresAChoiceAndOnlyLatestEditMayBeCleared() = runTest {
         val outbox = outbox()
         dao.save(MessageDraft(key, numbers, "old", 4))

@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import org.jarsi.arkphone.BuildConfig
 import org.jarsi.arkphone.data.ArkLinkEntity
 import org.jarsi.arkphone.data.ArkPhoneDatabase
+import org.jarsi.arkphone.data.MessageTemplateRepository
 import org.jarsi.arkphone.data.SimAccountRepository
 import org.jarsi.arkphone.data.TableWriteLock
 import org.jarsi.arkphone.di.IoDispatcher
@@ -92,7 +93,9 @@ class BackupStore(
 
     suspend fun snapshot(): BackupSnapshot = lock.withRestoreLock {
         finishPending()
-        val preferences = dataStore.data.first().asMap()
+        val settings = dataStore.data.first()
+        val preferences = settings.asMap()
+            .filterKeys { it != MessageTemplateRepository.key }
             .mapNotNull { (key, value) -> backupPreference(key.name, value) }
             .filter { it.key !in DEVICE_ONLY_KEYS }
         val links = database.arkLinkDao().all().map {
@@ -111,7 +114,7 @@ class BackupStore(
                 sourcePackage = it.sourcePackage,
             )
         }
-        BackupSnapshot(clock.nowMillis(), appVersion, preferences, links, calls)
+        BackupSnapshot(clock.nowMillis(), appVersion, preferences, links, calls, MessageTemplateRepository.read(settings))
     }
 
     /**
@@ -159,8 +162,15 @@ class BackupStore(
                     database.withTransaction {
                         replaceTables(snapshot)
                         dataStore.edit { prefs ->
+                            // Preserve the latest local value for legacy files, inside the same edit.
+                            val previous = MessageTemplateRepository.raw(prefs)
                             prefs.clear()
                             snapshot.preferences.forEach { put(prefs, it) }
+                            if (snapshot.messageTemplates != null) {
+                                MessageTemplateRepository.write(prefs, snapshot.messageTemplates)
+                            } else if (previous != null) {
+                                prefs[MessageTemplateRepository.key] = previous
+                            }
                             prefs[RESTORE_ID_KEY] = restoreId
                         }
                         preferencesCommitted = true

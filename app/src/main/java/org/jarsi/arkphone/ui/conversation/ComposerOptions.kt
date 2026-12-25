@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -25,14 +27,20 @@ internal fun ComposerOptions(
     selected: Int?,
     onChoose: () -> Unit,
     smsBody: String?,
+    onTemplate: (() -> Unit)? = null,
 ) {
     val count = remember(smsBody) {
         smsBody?.trim()?.takeIf { it.isNotEmpty() }?.let {
             SmsMessage.calculateLength(it, false).takeIf { length -> length[2] <= 10 || length[0] > 1 }
         }
     }
-    if (cards.size < 2 && count == null) return
+    if (cards.size < 2 && count == null && onTemplate == null) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (onTemplate != null) {
+            IconButton(onClick = onTemplate, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Description, stringResource(R.string.message_templates))
+            }
+        }
         Box(Modifier.weight(1f)) {
             if (cards.size > 1) {
                 val sim = cards.firstOrNull { it.subscriptionId == selected }

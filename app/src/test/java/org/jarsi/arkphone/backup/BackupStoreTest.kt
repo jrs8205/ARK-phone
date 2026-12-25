@@ -1,6 +1,8 @@
 package org.jarsi.arkphone.backup
 
 import org.jarsi.arkphone.data.MessageDraft
+import org.jarsi.arkphone.data.MessageTemplate
+import org.jarsi.arkphone.data.MessageTemplateRepository
 import org.jarsi.arkphone.data.ScheduledSms
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -304,8 +306,34 @@ class BackupStoreTest {
     }
 
     @Test
+    fun templatesTravelOnceAndOldFilesPreserveEvenALastMinuteEdit() = runTest {
+        val data = InMemoryPreferencesDataStore()
+        val repo = MessageTemplateRepository(data)
+        val backup = store(data)
+        val codec = BackupCodec()
+        val empty = backup.snapshot()
+        assertEquals(emptyList<MessageTemplate>(), empty.messageTemplates)
+        repo.save(null, "Name", "🚚".repeat(1000))
+        val original = repo.templates.first()
+        val file = backup.snapshot()
+        assertTrue(file.preferences.none { it.key == "message_templates" })
+        assertEquals(original, file.messageTemplates)
+        backup.restore(empty)
+        assertTrue(repo.templates.first().isEmpty())
+        backup.restore(codec.decode(codec.encode(file, "pw", 1000), "pw"))
+        assertEquals(original, repo.templates.first())
+        val legacy = codec.encode(file.copy(appVersion = "1.30", messageTemplates = null), null)
+        assertFalse(String(legacy).contains("messageTemplates"))
+        data.beforeNextUpdate = { repo.save(null, "", "just added") }
+        backup.restore(codec.decode(legacy, null))
+        assertEquals(listOf(original.single().text, "just added"), repo.templates.first().map { it.text })
+    }
+
+    @Test
     fun aFailedPreferencesWriteRestoresTheTablesItHadReplaced() = runTest {
         val dataStore = createDataStore()
+        val repo = MessageTemplateRepository(dataStore)
+        repo.save(null, "", "original")
         db.arkLinkDao().upsert(link)
         db.whatsAppCallDao().insert(call)
         val failing = object : DataStore<Preferences> by dataStore {
@@ -319,11 +347,13 @@ class BackupStoreTest {
         )
 
         try {
-            BackupStore(failing, db, { 1L }, "1.28", { setOf("sim-a") }, RestoreJournal(journalDir), lock, Dispatchers.IO).restore(snapshot)
+            BackupStore(failing, db, { 1L }, "1.28", { setOf("sim-a") }, RestoreJournal(journalDir), lock, Dispatchers.IO)
+                .restore(snapshot.copy(messageTemplates = emptyList()))
             fail("expected IOException")
         } catch (e: IOException) {
             // The preferences write failed after the tables were replaced.
         }
+        assertEquals("original", repo.templates.first().single().text)
 
         assertEquals(listOf(link), db.arkLinkDao().links().first())
         assertEquals(listOf(call.copy(id = db.whatsAppCallDao().callsOnce().single().id)), db.whatsAppCallDao().callsOnce())
@@ -440,6 +470,7 @@ class BackupStoreTest {
 
     @Test
     fun aFailedCommitWhoseRetryFailsTooIsFinishedAtTheNextStart() = runTest {
+        val templates = listOf(MessageTemplate("one", "Test", "Recovery"))
         val faults = FaultyWrites()
         val faultyDb = faultyDatabase(faults)
         faultyDb.arkLinkDao().upsert(link)
@@ -448,7 +479,7 @@ class BackupStoreTest {
         faults.failWritesAfterCommitFault = true // the immediate retry fails as well
 
         try {
-            store(dataStore, faultyDb).restore(importedFile)
+            store(dataStore, faultyDb).restore(importedFile.copy(messageTemplates = templates))
             fail("expected SQLiteException")
         } catch (e: SQLiteException) {
             // Preferences new, tables old — and a journal that says so.
@@ -458,7 +489,9 @@ class BackupStoreTest {
         assertTrue(File(journalDir, "restore.journal").exists())
 
         faults.failWrites = false
+        assertEquals(templates, RestoreJournal(journalDir).read()!!.snapshot.messageTemplates)
         store(dataStore, faultyDb).recoverInterruptedRestore()
+        assertEquals(templates, MessageTemplateRepository(dataStore).templates.first())
 
         assertEquals(listOf("1"), faultyDb.arkLinkDao().all().map { it.numberKey })
         assertEquals(listOf("Imported"), faultyDb.whatsAppCallDao().callsOnce().map { it.callerName })

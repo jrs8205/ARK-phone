@@ -211,12 +211,20 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    fun open(threadId: Long, shared: String? = null, editId: String? = null) {
+    private val unavailable = MutableStateFlow(false)
+    internal val keypadUnavailable: StateFlow<Boolean> = unavailable
+
+    fun open(threadId: Long, shared: String? = null, editId: String? = null, fromKeypad: Boolean = false) {
         if (this.threadId.value == threadId) return
         this.threadId.value = threadId
         canSend.value = smsRole.isHeld()
         viewModelScope.launch {
             val members = messagesRepository.recipients(threadId)
+            // A keypad request is for one recipient. Never prefill a group or a guessed sender.
+            if (fromKeypad && (members.singleOrNull().isNullOrBlank() || !smsRole.isHeld())) {
+                unavailable.value = true
+                return@launch
+            }
             recipients.value = members
             launch { composer?.open(members, shared, editId) }
             messagesRepository.markThreadRead(threadId)

@@ -175,6 +175,10 @@ class LocalesTest {
         }
         val english = keys("en")
         assertTrue("string/draft_error" in english)
+        assertTrue("string/message_templates" in english)
+        assertTrue("string/template_replace" in english)
+        assertTrue("string/template_text" in english)
+        assertTrue("string/dialpad_sms" in english)
         assertTrue("plurals/sms_parts" in english)
         for (tag in supported.filter { it != "en" }) assertEquals(tag, english, keys(tag))
     }

@@ -12,10 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import org.jarsi.arkphone.data.MessageTemplateRepository
 import org.jarsi.arkphone.ui.theme.ArkPhoneTheme
 
 @AndroidEntryPoint
 class SettingsActivity : ComponentActivity() {
+    @Inject lateinit var templates: MessageTemplateRepository
 
     companion object {
         fun intent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
@@ -30,7 +33,9 @@ class SettingsActivity : ComponentActivity() {
                 var showBlocking by rememberSaveable { mutableStateOf(false) }
                 var showArkCalls by rememberSaveable { mutableStateOf(false) }
                 var showBackup by rememberSaveable { mutableStateOf(false) }
-                BackHandler(enabled = showSimInfo || showBlocking || showArkCalls || showBackup) {
+                var showTemplates by rememberSaveable { mutableStateOf(false) }
+                BackHandler(enabled = showSimInfo || showBlocking || showArkCalls || showBackup || showTemplates) {
+                    showTemplates = false
                     showSimInfo = false
                     showBlocking = false
                     showArkCalls = false
@@ -41,12 +46,14 @@ class SettingsActivity : ComponentActivity() {
                     showBlocking -> BlockingScreen(onBack = { showBlocking = false })
                     showArkCalls -> ArkCallsScreen(onBack = { showArkCalls = false })
                     showBackup -> BackupScreen(onBack = { showBackup = false })
+                    showTemplates -> MessageTemplatesScreen(templates) { showTemplates = false }
                     else -> SettingsScreen(
                         onBack = ::finish,
                         onOpenSimInfo = { showSimInfo = true },
                         onOpenBlocking = { showBlocking = true },
                         onOpenArkCalls = { showArkCalls = true },
                         onOpenBackup = { showBackup = true },
+                        onOpenTemplates = { showTemplates = true },
                     )
                 }
             }

@@ -61,6 +61,7 @@ fun SettingsScreen(
     onOpenBlocking: () -> Unit = {},
     onOpenArkCalls: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,6 +125,7 @@ fun SettingsScreen(
         onOpenBlocking = onOpenBlocking,
         onOpenArkCalls = onOpenArkCalls,
         onOpenBackup = onOpenBackup,
+        onOpenTemplates = onOpenTemplates,
         arkCallsAvailable = viewModel.arkCallsAvailable,
         onOpenCallSettings = {
             runCatching {
@@ -167,6 +169,7 @@ fun SettingsContent(
     onOpenBlocking: () -> Unit = {},
     onOpenArkCalls: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
     arkCallsAvailable: Boolean = true,
     hasNotificationAccess: Boolean = true,
     onAnnounceWhatsAppChanged: (Boolean) -> Unit = {},
@@ -370,6 +373,14 @@ fun SettingsContent(
                 onClick = {
                     haptics.click()
                     onOpenCallSettings()
+                },
+            )
+            SettingsLinkRow(
+                title = stringResource(R.string.message_templates),
+                description = stringResource(R.string.template_help),
+                onClick = {
+                    haptics.click()
+                    onOpenTemplates()
                 },
             )
             SettingsLinkRow(

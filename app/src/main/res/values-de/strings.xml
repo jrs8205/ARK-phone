@@ -304,7 +304,7 @@
     <string name="settings_backup_title">Sicherung</string>
     <string name="settings_backup_description">Einstellungen und ARK-Code in einer Datei sichern oder wiederherstellen</string>
     <string name="backup_export_title">Sicherung in Datei speichern</string>
-    <string name="backup_export_description">Einstellungen, Blockierregeln, Kurzwahlen, dein ARK-Code mit den verknüpften Kontakten und das WhatsApp-Anrufprotokoll. Anrufe, Nachrichten und Kontakte bleiben in der Android-Sicherung.</string>
+    <string name="backup_export_description">Einstellungen, Blockierregeln, Kurzwahlen, Nachrichtenvorlagen, dein ARK-Code mit den verknüpften Kontakten und das WhatsApp-Anrufprotokoll. Anrufe, Nachrichten und Kontakte bleiben in der Android-Sicherung.</string>
     <string name="backup_password_switch">Mit Passwort schützen</string>
     <string name="backup_password_hint">Passwort</string>
     <string name="backup_password_repeat_hint">Passwort wiederholen</string>
@@ -314,13 +314,13 @@
     <string name="backup_save_button">Speichern…</string>
     <string name="backup_saved">Sicherung gespeichert</string>
     <string name="backup_restore_title">Aus Datei wiederherstellen</string>
-    <string name="backup_restore_description">Ersetzt die aktuellen Einstellungen, Regeln, den ARK-Code und die verknüpften Kontakte durch die aus der Datei.</string>
+    <string name="backup_restore_description">Ersetzt die aktuellen Einstellungen, Regeln, den ARK-Code und die verknüpften Kontakte durch die aus der Datei. Nachrichtenvorlagen werden nur ersetzt, wenn sie in der Datei enthalten sind.</string>
     <string name="backup_choose_file">Datei wählen…</string>
     <string name="backup_file_chosen">Datei gewählt</string>
     <string name="backup_file_encrypted">Diese Datei ist passwortgeschützt</string>
     <string name="backup_restore_button">Wiederherstellen</string>
     <string name="backup_restore_confirm_title">Sicherung wiederherstellen?</string>
-    <string name="backup_restore_confirm_text">Deine aktuellen Einstellungen, Blockierregeln, dein ARK-Code und die verknüpften Kontakte werden ersetzt. Verwende einen ARK-Code nur auf einem Telefon; das andere Telefon muss einen neuen Code erstellen.</string>
+    <string name="backup_restore_confirm_text">Deine aktuellen Einstellungen, Blockierregeln, dein ARK-Code und die verknüpften Kontakte werden ersetzt. Verwende einen ARK-Code nur auf einem Telefon; das andere Telefon muss einen neuen Code erstellen. Nachrichtenvorlagen werden nur ersetzt, wenn sie in der Datei enthalten sind.</string>
     <string name="backup_restore_details_identity">Die Datei enthält den ARK-Code %1$s. Verknüpfte Kontakte: %2$d.</string>
     <string name="backup_restore_details_no_identity">Die Datei enthält keinen ARK-Code. Verknüpfte Kontakte: %1$d.</string>
     <string name="backup_restored">Sicherung wiederhergestellt</string>
@@ -377,4 +377,22 @@
     <string name="take_photo">Foto aufnehmen</string>
     <string name="choose_picture">Bild auswählen</string>
     <string name="imei_sms_role">ARK-Telefon kann die IMEI anzeigen, wenn es als Standard-SMS-App festgelegt ist.</string>
+
+    <string name="dialpad_sms">SMS</string>
+    <string name="template_count">%1$d / %2$d</string>
+    <string name="message_templates">Nachrichtenvorlagen</string>
+    <string name="template_help">Speichere häufig verwendete Texte und füge sie beim Schreiben einer Nachricht ein.</string>
+    <string name="template_add">Vorlage hinzufügen</string>
+    <string name="template_edit">Vorlage bearbeiten</string>
+    <string name="template_name">Name (optional)</string>
+    <string name="template_text">Nachrichtentext</string>
+    <string name="template_save">Speichern</string>
+    <string name="template_delete">Vorlage löschen?</string>
+    <string name="template_limit">Die Höchstzahl an Vorlagen ist erreicht (%1$d).</string>
+    <string name="template_error">Vorlagen konnten nicht aktualisiert werden. Versuche es erneut.</string>
+    <string name="template_replace">Entwurf ersetzen</string>
+    <string name="template_empty">Leere Nachricht</string>
+    <string name="template_chat">Chat öffnen</string>
+    <string name="dialpad_sms_role">Lege ARK Phone als Standard-SMS-App fest, um eine Nachricht zu schreiben.</string>
+    <string name="dialpad_sms_failed">Die Unterhaltung konnte nicht geöffnet werden.</string>
 </resources>

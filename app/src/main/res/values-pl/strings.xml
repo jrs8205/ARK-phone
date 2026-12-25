@@ -320,7 +320,7 @@
     <string name="settings_backup_title">Kopia zapasowa</string>
     <string name="settings_backup_description">Zapisz ustawienia i kod ARK do pliku lub przywróć je</string>
     <string name="backup_export_title">Zapisz kopię zapasową do pliku</string>
-    <string name="backup_export_description">Ustawienia, reguły blokowania, szybkie wybieranie, Twój kod ARK z powiązanymi kontaktami oraz historia połączeń WhatsApp. Połączenia, wiadomości i kontakty zostają w kopii zapasowej Androida.</string>
+    <string name="backup_export_description">Ustawienia, reguły blokowania, szybkie wybieranie, szablony wiadomości, Twój kod ARK z powiązanymi kontaktami oraz historia połączeń WhatsApp. Połączenia, wiadomości i kontakty zostają w kopii zapasowej Androida.</string>
     <string name="backup_password_switch">Chroń hasłem</string>
     <string name="backup_password_hint">Hasło</string>
     <string name="backup_password_repeat_hint">Powtórz hasło</string>
@@ -330,13 +330,13 @@
     <string name="backup_save_button">Zapisz…</string>
     <string name="backup_saved">Kopia zapasowa zapisana</string>
     <string name="backup_restore_title">Przywróć z pliku</string>
-    <string name="backup_restore_description">Zastępuje bieżące ustawienia, reguły, kod ARK i powiązane kontakty tymi z pliku.</string>
+    <string name="backup_restore_description">Zastępuje bieżące ustawienia, reguły, kod ARK i powiązane kontakty tymi z pliku. Szablony wiadomości zostaną zastąpione tylko wtedy, gdy są w pliku.</string>
     <string name="backup_choose_file">Wybierz plik…</string>
     <string name="backup_file_chosen">Plik wybrany</string>
     <string name="backup_file_encrypted">Ten plik jest chroniony hasłem</string>
     <string name="backup_restore_button">Przywróć</string>
     <string name="backup_restore_confirm_title">Przywrócić kopię zapasową?</string>
-    <string name="backup_restore_confirm_text">Bieżące ustawienia, reguły blokowania, kod ARK i powiązane kontakty zostaną zastąpione. Używaj kodu ARK tylko na jednym telefonie; drugi telefon musi utworzyć nowy kod.</string>
+    <string name="backup_restore_confirm_text">Bieżące ustawienia, reguły blokowania, kod ARK i powiązane kontakty zostaną zastąpione. Używaj kodu ARK tylko na jednym telefonie; drugi telefon musi utworzyć nowy kod. Szablony wiadomości zostaną zastąpione tylko wtedy, gdy są w pliku.</string>
     <string name="backup_restore_details_identity">Plik zawiera kod ARK %1$s. Powiązane kontakty: %2$d.</string>
     <string name="backup_restore_details_no_identity">Plik nie zawiera kodu ARK. Powiązane kontakty: %1$d.</string>
     <string name="backup_restored">Kopia zapasowa przywrócona</string>
@@ -397,4 +397,22 @@
     <string name="take_photo">Zrób zdjęcie</string>
     <string name="choose_picture">Wybierz obraz</string>
     <string name="imei_sms_role">ARK-telefon może wyświetlić numer IMEI, gdy jest domyślną aplikacją do SMS-ów.</string>
+
+    <string name="dialpad_sms">SMS</string>
+    <string name="template_count">%1$d / %2$d</string>
+    <string name="message_templates">Szablony wiadomości</string>
+    <string name="template_help">Zapisz często używane teksty i wstawiaj je podczas pisania wiadomości.</string>
+    <string name="template_add">Dodaj szablon</string>
+    <string name="template_edit">Edytuj szablon</string>
+    <string name="template_name">Nazwa (opcjonalna)</string>
+    <string name="template_text">Treść wiadomości</string>
+    <string name="template_save">Zapisz</string>
+    <string name="template_delete">Usunąć szablon?</string>
+    <string name="template_limit">Osiągnięto limit szablonów (%1$d).</string>
+    <string name="template_error">Nie udało się zaktualizować szablonów. Spróbuj ponownie.</string>
+    <string name="template_replace">Zastąp wersję roboczą</string>
+    <string name="template_empty">Pusta wiadomość</string>
+    <string name="template_chat">Otwórz czat</string>
+    <string name="dialpad_sms_role">Aby napisać wiadomość, ustaw ARK Phone jako domyślną aplikację do SMS-ów.</string>
+    <string name="dialpad_sms_failed">Nie udało się otworzyć rozmowy.</string>
 </resources>

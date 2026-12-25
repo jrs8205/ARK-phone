@@ -4,14 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import org.jarsi.arkphone.R
+import org.jarsi.arkphone.data.MessageTemplateRepository
 import org.jarsi.arkphone.messaging.MmsDownloader
 import org.jarsi.arkphone.telecom.CallRouter
 import org.jarsi.arkphone.ui.contactcard.ContactCardActivity
@@ -25,6 +31,7 @@ class ConversationActivity : ComponentActivity() {
         const val EXTRA_EDIT_ID = "org.jarsi.arkphone.extra.EDIT_ID"
         const val EXTRA_THREAD_ID = "org.jarsi.arkphone.extra.THREAD_ID"
         const val EXTRA_INITIAL_BODY = "org.jarsi.arkphone.extra.INITIAL_BODY"
+        const val EXTRA_KEYPAD = "org.jarsi.arkphone.extra.KEYPAD"
         const val EXTRA_INITIAL_IMAGE = "org.jarsi.arkphone.extra.INITIAL_IMAGE"
         private const val STATE_BODY_USED = "org.jarsi.arkphone.state.BODY_USED"
         private const val STATE_IMAGE_PENDING = "org.jarsi.arkphone.state.IMAGE_PENDING"
@@ -44,6 +51,7 @@ class ConversationActivity : ComponentActivity() {
     @Inject lateinit var callRouter: CallRouter
 
     @Inject lateinit var mmsDownloader: MmsDownloader
+    @Inject lateinit var templates: MessageTemplateRepository
 
     private val viewModel: ConversationViewModel by viewModels()
 
@@ -58,10 +66,12 @@ class ConversationActivity : ComponentActivity() {
             return
         }
         val consumed = savedInstanceState?.getBoolean(STATE_BODY_USED) == true
+        val keypad = intent.getBooleanExtra(EXTRA_KEYPAD, false)
         viewModel.open(
             threadId,
             intent.getStringExtra(EXTRA_INITIAL_BODY).takeUnless { consumed },
             intent.getStringExtra(EXTRA_EDIT_ID).takeIf { savedInstanceState == null },
+            fromKeypad = keypad,
         )
         initialImage = IntentCompat.getParcelableExtra(intent, EXTRA_INITIAL_IMAGE, Uri::class.java)
         // After process death the ViewModel is new and has lost the shared
@@ -73,8 +83,19 @@ class ConversationActivity : ComponentActivity() {
         }
         setContent {
             ArkPhoneTheme {
+                val unavailable by viewModel.keypadUnavailable.collectAsStateWithLifecycle()
+                if (unavailable) {
+                    LaunchedEffect(Unit) {
+                        Toast.makeText(this@ConversationActivity, R.string.dialpad_sms_failed, Toast.LENGTH_SHORT).show()
+                        finish()
+                    }
+                    return@ArkPhoneTheme
+                }
+                val rows by templates.templates.collectAsStateWithLifecycle(initialValue = emptyList())
                 ConversationScreen(
                     viewModel = viewModel,
+                    templates = rows,
+                    fromTemplate = keypad && intent.getStringExtra(EXTRA_INITIAL_BODY) != null,
                     onBack = ::finish,
                     onCall = { callRouter.placeCall(it) },
                     onOpenContact = { contactId ->

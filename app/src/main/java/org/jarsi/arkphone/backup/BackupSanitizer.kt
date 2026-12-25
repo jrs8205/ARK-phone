@@ -1,6 +1,7 @@
 package org.jarsi.arkphone.backup
 
 import org.jarsi.arkphone.backup.BackupPreference.Type
+import org.jarsi.arkphone.data.MessageTemplate
 import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.CallType
@@ -84,6 +85,7 @@ object BackupSanitizer {
         preferences = sanitizePreferences(snapshot.preferences),
         arkLinks = snapshot.arkLinks.filter(::acceptableLink).take(MAX_LINKS),
         whatsAppCalls = snapshot.whatsAppCalls.filter(::acceptableCall).take(MAX_CALLS),
+        messageTemplates = snapshot.messageTemplates?.let(MessageTemplate::checked),
     )
 
     private fun sanitizePreferences(preferences: List<BackupPreference>): List<BackupPreference> {

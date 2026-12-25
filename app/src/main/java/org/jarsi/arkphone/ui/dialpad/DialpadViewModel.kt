@@ -57,6 +57,7 @@ class DialpadViewModel @Inject constructor(
     private val dialingRegion: DialingRegion,
     @DefaultDispatcher private val matchDispatcher: CoroutineDispatcher,
     val telephony: DialpadTelephony,
+    val messaging: DialpadMessaging? = null,
 ) : ViewModel() {
 
     private val callLog = callLogRepository.callLog()

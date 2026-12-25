@@ -79,6 +79,7 @@ internal fun ScheduleDialogs(
     composer: MessageComposer,
     create: Boolean,
     selected: ScheduledSms?,
+    fromTemplate: Boolean = false,
     close: () -> Unit,
 ) {
     val editor = composer.draft
@@ -101,7 +102,11 @@ internal fun ScheduleDialogs(
             } },
             confirmButton = {
                 TextButton({ editor.chooseAlternative(true) }) {
-                    Text(stringResource(if (other.unsent) R.string.draft_unsent else R.string.draft_shared))
+                    Text(stringResource(when {
+                        other.unsent -> R.string.draft_unsent
+                        fromTemplate -> R.string.template_replace
+                        else -> R.string.draft_shared
+                    }))
                 }
             },
             dismissButton = { TextButton({ editor.chooseAlternative(false) }) { Text(stringResource(R.string.draft_keep)) } },
