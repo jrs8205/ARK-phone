@@ -23,6 +23,7 @@ enum class AudioControllerOwner { CARRIER, ARK }
 class CallController internal constructor(
     private val speakerEnabled: () -> Boolean = { false },
     private val emergencyNumbers: EmergencyNumbers = EmergencyNumbers { true },
+    private val stopRinging: (String) -> Unit = {},
     private val removeCallTask: () -> Unit = {},
 ) {
 
@@ -30,7 +31,21 @@ class CallController internal constructor(
         @ApplicationContext context: Context,
         settings: SettingsCache,
         emergencyNumbers: EmergencyNumbers,
-    ) : this({ settings.ready && settings.current.answerOnSpeaker }, emergencyNumbers, { InCallActivity.removeTask(context) })
+        alerts: CarrierRingAlerts,
+        notifications: CallNotifications,
+        announcer: CallerAnnouncer,
+    ) : this(
+        { settings.ready && settings.current.answerOnSpeaker },
+        emergencyNumbers,
+        { id ->
+            // Invalidate pending admission too. Telecom may still report
+            // RINGING for a while after a local answer or reject.
+            alerts.retire(id)
+            notifications.stopRinging(id)
+            announcer.onRingingStopped(id)
+        },
+        { InCallActivity.removeTask(context) },
+    )
 
     // Only an observed incoming ring can arm this. Consume the opportunity
     // before issuing a request, including a request that fails synchronously.
@@ -185,13 +200,18 @@ class CallController internal constructor(
 
     @Synchronized
     fun answer(id: String) {
+        val handle = handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING } ?: return
         answering(id)
-        handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING }?.answer()
+        // The ARK coordinator stops the ring after its microphone check.
+        if (!handle.viaArkCall) stopRinging(id)
+        handle.answer()
     }
 
     @Synchronized
     fun reject(id: String) {
-        handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING }?.reject()
+        val handle = handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING } ?: return
+        stopRinging(id)
+        handle.reject()
     }
 
     @Synchronized
@@ -201,7 +221,9 @@ class CallController internal constructor(
 
     @Synchronized
     fun hangUp(id: String) {
-        handles[id]?.disconnect()
+        val handle = handles[id] ?: return
+        if (mapTelecomState(handle.telecomState) == CallStatus.RINGING) stopRinging(id)
+        handle.disconnect()
     }
 
     @Synchronized
@@ -249,7 +271,14 @@ class CallController internal constructor(
     )
 
     private fun publish() {
-        _calls.value = handles.values.map(::infoOf)
+        val next = handles.values.map(::infoOf)
+        for (old in _calls.value) {
+            if (old.status == CallStatus.RINGING &&
+                next.none { it.id == old.id && it.status == CallStatus.RINGING }) {
+                stopRinging(old.id)
+            }
+        }
+        _calls.value = next
         considerSpeaker()
     }
 }

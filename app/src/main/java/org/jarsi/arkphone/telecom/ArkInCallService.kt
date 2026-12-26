@@ -60,7 +60,15 @@ class ArkInCallService : InCallService() {
     }
 
     override fun onDestroy() {
-        handlesByCall.values.forEach { carrierRingAlerts.end(it.id) }
+        callbacksByCall.forEach { (call, callback) -> call.unregisterCallback(callback) }
+        callbacksByCall.clear()
+        handlesByCall.values.forEach {
+            carrierRingAlerts.end(it.id)
+            // A service teardown may be the only removal callback we get.
+            callController.onCallRemoved(it.id)
+            callNotifications.callEnded(it.id, callController.calls.value)
+        }
+        handlesByCall.clear()
         callController.detachAudioController(AudioControllerOwner.CARRIER)
         super.onDestroy()
     }
@@ -70,7 +78,9 @@ class ArkInCallService : InCallService() {
         val handle = TelecomCallHandle(call)
         handlesByCall[call] = handle
         val callback = object : Call.Callback() {
-            override fun onStateChanged(call: Call, state: Int) = publishUpdate(handle)
+            override fun onStateChanged(call: Call, state: Int) {
+                if (handlesByCall[call] === handle) publishUpdate(handle)
+            }
             override fun onDetailsChanged(call: Call, details: Call.Details) =
                 callController.onCallChanged()
         }
@@ -179,6 +189,7 @@ class ArkInCallService : InCallService() {
             callNotifications.showIncomingCall(
                 info,
                 silentRing = settings.announceMode == AnnounceMode.VOICE_ONLY,
+                waiting = callController.calls.value.any { it.status.isOffHook },
             )
             if (shouldLaunchIncomingUiDirectly()) {
                 startActivity(InCallActivity.intent(this@ArkInCallService))

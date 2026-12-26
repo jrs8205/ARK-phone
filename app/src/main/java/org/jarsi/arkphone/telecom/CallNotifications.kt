@@ -13,36 +13,49 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.di.ApplicationScope
 import org.jarsi.arkphone.ui.incall.InCallActivity
 import org.jarsi.arkphone.util.preferSmallIcon
+import org.jarsi.arkphone.voip.VoipCallGateway
+import java.util.Optional
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 
 internal fun Context.canAnswerArkCall() =
     checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
 @Singleton
-class CallNotifications @Inject constructor(
-    @ApplicationContext private val context: Context,
+class CallNotifications internal constructor(
+    private val context: Context,
+    private val player: IncomingRingPlayer,
     // Provider breaks the cycle: the VoIP side depends on this class for its
     // notifications, and this class only needs a build-variant yes/no.
-    private val voipCallGateway: javax.inject.Provider<java.util.Optional<org.jarsi.arkphone.voip.VoipCallGateway>>,
+    private val voipCallGateway: Provider<Optional<VoipCallGateway>>,
 ) {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        @ApplicationScope scope: CoroutineScope,
+        voipCallGateway: Provider<Optional<VoipCallGateway>>,
+    ) : this(context, IncomingRingPlayer(AndroidRingOutput(context, scope)), voipCallGateway)
+
     companion object {
+        const val CHANNEL_DISPLAY = "incoming_calls_display"
+        const val CHANNEL_DISPLAY_ARK = "incoming_calls_ark_display"
         // Bumped ids: a channel's importance is fixed once created, and these
         // dropped from HIGH to DEFAULT to stop the ringing notification from
         // bannering answer/decline buttons over ARK-phone's own call screen.
         const val CHANNEL_INCOMING = "incoming_calls_v2"
-        // v2: bypassDnd added — a channel's settings are frozen at creation,
-        // so the flag needed new ids. An ARK call must ring through Do Not
-        // Disturb the way a carrier call does, or a bedtime-mode phone
-        // silently misses every internet call.
+        // Keep the existing channels and the user's choices for DND. Whether
+        // bypass is granted is up to Android. The caller URI still matters.
         const val CHANNEL_INCOMING_ARK = "incoming_calls_ark_v2"
         const val CHANNEL_INCOMING_ARK_SILENT = "incoming_calls_ark_silent_v2"
         const val CHANNEL_INCOMING_SILENT = "incoming_calls_silent_v2"
@@ -76,7 +89,7 @@ class CallNotifications @Inject constructor(
     fun incomingNotificationsUsable(): Boolean {
         val manager = notificationManager ?: return false
         if (!manager.areNotificationsEnabled()) return false
-        return listOf(CHANNEL_INCOMING, CHANNEL_INCOMING_SILENT).all { id ->
+        return listOf(CHANNEL_INCOMING, CHANNEL_INCOMING_SILENT, CHANNEL_DISPLAY).all { id ->
             manager.getNotificationChannel(id)?.importance != NotificationManager.IMPORTANCE_NONE
         }
     }
@@ -104,6 +117,18 @@ class CallNotifications @Inject constructor(
     }
 
     fun ensureChannels() {
+        // Silence the channel itself. A silent notification flag or suppressive
+        // group behavior would also suppress the ARK banner and full-screen intent.
+        fun displayChannel(id: String, name: Int, importance: Int) =
+            NotificationChannel(id, context.getString(name), importance).apply {
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        notificationManager.createNotificationChannel(
+            displayChannel(CHANNEL_DISPLAY, R.string.notification_channel_call_controls,
+                NotificationManager.IMPORTANCE_DEFAULT),
+        )
         val ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
@@ -129,13 +154,10 @@ class CallNotifications @Inject constructor(
             setSound(ringtone, audioAttributes)
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            // A carrier call rings through Do Not Disturb via the system's
-            // call exception; an ARK call rings as a notification and needs
-            // the channel-level bypass for the same behavior.
+            // Keep the existing request. Android may decline the bypass.
             setBypassDnd(true)
         }
-        // Voice-only announcement mode: the ringtone comes from the incoming
-        // channel, so ringing silently means posting on this channel instead.
+        // Voice only on the system path still needs vibration.
         val incomingSilent = NotificationChannel(
             CHANNEL_INCOMING_SILENT,
             context.getString(R.string.notification_channel_incoming_silent),
@@ -162,6 +184,10 @@ class CallNotifications @Inject constructor(
         // importance for the full-screen intent on a locked screen — just
         // without the channel ringtone under the announcement.
         if (voipCallGateway.get().isPresent) {
+            notificationManager.createNotificationChannel(
+                displayChannel(CHANNEL_DISPLAY_ARK, R.string.notification_channel_ark_call_controls,
+                    NotificationManager.IMPORTANCE_HIGH),
+            )
             notificationManager.createNotificationChannel(incomingArk)
             notificationManager.createNotificationChannel(
                 NotificationChannel(
@@ -176,6 +202,7 @@ class CallNotifications @Inject constructor(
                 },
             )
         } else {
+            notificationManager.deleteNotificationChannel(CHANNEL_DISPLAY_ARK)
             notificationManager.deleteNotificationChannel(CHANNEL_INCOMING_ARK)
             notificationManager.deleteNotificationChannel(CHANNEL_INCOMING_ARK_SILENT)
         }
@@ -194,8 +221,27 @@ class CallNotifications @Inject constructor(
         REPLACED_CHANNELS.forEach(notificationManager::deleteNotificationChannel)
     }
 
-    fun showIncomingCall(info: CallInfo, silentRing: Boolean = false, arkBanner: Boolean = false) {
-        postRing(info, silentRing, quiet = false, arkBanner)
+    fun showIncomingCall(
+        info: CallInfo,
+        silentRing: Boolean = false,
+        arkBanner: Boolean = false,
+        waiting: Boolean = false,
+    ) {
+        if (info.status != CallStatus.RINGING) return
+        val audio = context.getSystemService(AudioManager::class.java)
+        val plan = incomingRingPlan(
+            notificationManager.currentInterruptionFilter,
+            audio.inConversation(),
+            audio.ringerMode,
+            audio.getStreamVolume(AudioManager.STREAM_RING),
+            context.vibrateForCalls(),
+            silentRing,
+            waiting,
+        )
+        val high = info.viaArkCall && (screenLockedOrOff() || arkBanner)
+        val channel = incomingChannel(high, silentRing, quiet = false, system = plan.system)
+        player.start(info.id, plan)
+        postRing(info, channel, quiet = false)
     }
 
     private var visibleId: String? = null
@@ -210,7 +256,7 @@ class CallNotifications @Inject constructor(
 
     // One watcher for the single visible notification. The power-key silence
     // watch ends on silence, but the quiet Answer button still needs updates.
-    private fun postRing(info: CallInfo, silentRing: Boolean, quiet: Boolean, arkBanner: Boolean) {
+    private fun postRing(info: CallInfo, channel: String, quiet: Boolean) {
         stopWatching()
         visibleId = info.id
         var broadcast = broadcastAnswer(info)
@@ -235,7 +281,7 @@ class CallNotifications @Inject constructor(
                 }
                 if (next == broadcast) return
                 broadcast = next
-                notify(buildIncomingCall(info, silentRing, quiet, arkBanner, next, update = true))
+                notify(buildIncomingCall(info, quiet = quiet, broadcast = next, update = true, channel = channel))
             }
         }
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
@@ -246,11 +292,20 @@ class CallNotifications @Inject constructor(
         // receiver limited to protected broadcasts that ordinary apps cannot send.
         ContextCompat.registerReceiver(context, watcher, filter, ContextCompat.RECEIVER_EXPORTED)
         lockWatcher = watcher
-        notify(buildIncomingCall(info, silentRing, quiet, arkBanner, broadcast))
+        notify(buildIncomingCall(info, quiet = quiet, broadcast = broadcast, channel = channel))
     }
 
     private fun broadcastAnswer(info: CallInfo) =
         screenLockedOrOff() && (!info.viaArkCall || context.canAnswerArkCall())
+
+    private fun incomingChannel(high: Boolean, silentRing: Boolean, quiet: Boolean, system: Boolean) = when {
+        quiet -> CHANNEL_INCOMING_SILENCED
+        !system -> if (high) CHANNEL_DISPLAY_ARK else CHANNEL_DISPLAY
+        high && silentRing -> CHANNEL_INCOMING_ARK_SILENT
+        high -> CHANNEL_INCOMING_ARK
+        silentRing -> CHANNEL_INCOMING_SILENT
+        else -> CHANNEL_INCOMING
+    }
 
     internal fun buildIncomingCall(
         info: CallInfo,
@@ -259,6 +314,8 @@ class CallNotifications @Inject constructor(
         arkBanner: Boolean = false,
         broadcast: Boolean = broadcastAnswer(info),
         update: Boolean = false,
+        channel: String = incomingChannel(info.viaArkCall && (screenLockedOrOff() || arkBanner),
+            silentRing, quiet, system = true),
     ): Notification {
         val openCallScreen = PendingIntent.getActivity(
             context, 0, InCallActivity.intent(context),
@@ -281,14 +338,9 @@ class CallNotifications @Inject constructor(
         // foreground the call screen opens, and the same channel would stack
         // a second set of answer/decline buttons over it (field-hits
         // 2026-08-09 17:09 and 17:57).
-        val arkHighRing = info.viaArkCall && (screenLockedOrOff() || arkBanner)
-        val channel = when {
-            quiet -> CHANNEL_INCOMING_SILENCED
-            arkHighRing && silentRing -> CHANNEL_INCOMING_ARK_SILENT
-            arkHighRing -> CHANNEL_INCOMING_ARK
-            silentRing -> CHANNEL_INCOMING_SILENT
-            else -> CHANNEL_INCOMING
-        }
+        val arkHighRing = channel == CHANNEL_DISPLAY_ARK ||
+            channel == CHANNEL_INCOMING_ARK || channel == CHANNEL_INCOMING_ARK_SILENT
+        val display = channel == CHANNEL_DISPLAY || channel == CHANNEL_DISPLAY_ARK
         // No CallStyle, and for carrier calls no full-screen intent either:
         // ARK-phone opens its own call screen for every ringing carrier call,
         // and either would make the system banner a second set of
@@ -314,10 +366,16 @@ class CallNotifications @Inject constructor(
             .setOngoing(true)
             .setContentIntent(openCallScreen)
             .apply {
+                // If the user added effects to a controls-only channel, silence
+                // this instance rather than double-ring or undo a manual silence.
+                if (display || quiet) {
+                    val actual = notificationManager.getNotificationChannel(channel)
+                    if (actual != null && (actual.sound != null || actual.shouldVibrate())) setSilent(true)
+                }
                 if (arkHighRing && !quiet && !update) setFullScreenIntent(openCallScreen, true)
             }
             .build()
-            .apply { if (!quiet && !update) flags = flags or Notification.FLAG_INSISTENT }
+            .apply { if (!display && !quiet && !update) flags = flags or Notification.FLAG_INSISTENT }
     }
 
     /**
@@ -354,6 +412,7 @@ class CallNotifications @Inject constructor(
     }
 
     fun showOngoingCall(info: CallInfo) {
+        player.stop()
         stopWatching()
         visibleId = info.id
         notify(buildOngoingCall(info))
@@ -361,6 +420,7 @@ class CallNotifications @Inject constructor(
 
     /** When call waiting ends, keep the original call operable over the lock. */
     fun callEnded(id: String, calls: List<CallInfo>) {
+        player.stop(id)
         if (visibleId != null && visibleId != id) return
         val remaining = calls.filter { it.id != id && it.status.isOffHook }
         val survivor = remaining.firstOrNull { it.status == CallStatus.ACTIVE } ?: remaining.firstOrNull()
@@ -368,17 +428,28 @@ class CallNotifications @Inject constructor(
     }
 
     fun clear() {
+        player.stop()
         visibleId = null
         stopWatching()
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    }
+
+    fun stopRinging(id: String) {
+        player.stop(id)
+        if (visibleId == id && lockWatcher != null) {
+            runCatching { clear() }
+                .onFailure { android.util.Log.e("ArkPhone", "Cannot retire ring notification", it) }
+        }
     }
 
     /** Re-posts the ringing notification quietly: the insistent ringtone dies
      *  with the cancel, and the DEFAULT-importance re-post stays in the status
      *  bar instead of heads-upping duplicate buttons over the call screen. */
     fun silenceRinging(info: CallInfo) {
+        player.stop(info.id)
+        if (visibleId != null && visibleId != info.id) return
         clear()
-        postRing(info, silentRing = true, quiet = true, arkBanner = false)
+        postRing(info, CHANNEL_INCOMING_SILENCED, quiet = true)
     }
 
     private fun callAction(id: String, action: String, activity: Boolean = false): PendingIntent {

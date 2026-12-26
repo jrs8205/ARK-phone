@@ -422,4 +422,6 @@
     <string name="clipboard_paste_number">Wklej numer</string>
     <string name="clipboard_dismiss">Ukryj sugestię ze schowka</string>
     <string name="clipboard_no_number">Brak numeru telefonu w schowku</string>
+    <string name="notification_channel_call_controls">Sterowanie połączeniem</string>
+    <string name="notification_channel_ark_call_controls">Sterowanie połączeniem ARK</string>
 </resources>

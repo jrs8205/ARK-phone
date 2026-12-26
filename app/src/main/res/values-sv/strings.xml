@@ -402,4 +402,6 @@
     <string name="clipboard_paste_number">Klistra in nummer</string>
     <string name="clipboard_dismiss">Dölj förslaget från urklipp</string>
     <string name="clipboard_no_number">Inget telefonnummer i urklipp</string>
+    <string name="notification_channel_call_controls">Samtalskontroller</string>
+    <string name="notification_channel_ark_call_controls">Kontroller för ARK-samtal</string>
 </resources>

@@ -25,6 +25,10 @@ class CallNotificationsTest {
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
 
+    private fun notices() = CallNotifications(context, IncomingRingPlayer(RecordingRingOutput())) {
+        java.util.Optional.empty()
+    }
+
     private fun incomingCall() = CallInfo(
         id = "call-1",
         number = "0401234567",
@@ -35,7 +39,7 @@ class CallNotificationsTest {
 
     @Test
     fun callNotificationsCarryThePhoneIconNotTheAppBubble() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         assertEquals(
             R.drawable.ic_notification_call,
             notifications.buildIncomingCall(incomingCall()).smallIcon.resId,
@@ -48,7 +52,7 @@ class CallNotificationsTest {
 
     @Test
     fun callRowsPreferTheHandsetOverTheLauncherBubble() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         assertTrue(notifications.buildIncomingCall(incomingCall()).extras.getBoolean("android.app.preferSmallIcon"))
         assertTrue(notifications.buildOngoingCall(null).extras.getBoolean("android.app.preferSmallIcon"))
     }
@@ -59,7 +63,7 @@ class CallNotificationsTest {
         manager.createNotificationChannel(
             NotificationChannel("voip_calls", "Internet call", NotificationManager.IMPORTANCE_LOW),
         )
-        CallNotifications(context) { java.util.Optional.empty() }.ensureChannels()
+        notices().ensureChannels()
         // A release installed over the beta has no debug-only service to
         // delete this; the shared channel bootstrap must own the removal.
         assertNull(manager.getNotificationChannel("voip_calls"))
@@ -70,7 +74,7 @@ class CallNotificationsTest {
         // Robolectric default: screen on, keyguard unlocked. The call screen
         // opens, so the notification must not banner a second button set —
         // the awake ring uses the ordinary channel with no full-screen intent.
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall().copy(viaArkCall = true))
         assertEquals(CallNotifications.CHANNEL_INCOMING, notification.channelId)
         assertNull(notification.fullScreenIntent)
@@ -80,7 +84,7 @@ class CallNotificationsTest {
     fun anArkRingOnALockedScreenCarriesTheFullScreenIntent() {
         shadowOf(context.getSystemService(android.app.KeyguardManager::class.java))
             .setKeyguardLocked(true)
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall().copy(viaArkCall = true))
         assertEquals(CallNotifications.CHANNEL_INCOMING_ARK, notification.channelId)
         assertNotNull(notification.fullScreenIntent)
@@ -90,7 +94,7 @@ class CallNotificationsTest {
     fun anAwakeArkRingWithTheAppInBackgroundKeepsTheBanner() {
         // The call screen cannot launch from the background, so the heads-up
         // banner with its answer/decline actions is the only answer surface.
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall().copy(viaArkCall = true), arkBanner = true)
         assertEquals(CallNotifications.CHANNEL_INCOMING_ARK, notification.channelId)
         assertNotNull(notification.fullScreenIntent)
@@ -100,7 +104,7 @@ class CallNotificationsTest {
     fun aVoiceOnlyArkRingOnALockedScreenIsSilentButStillLightsTheScreen() {
         shadowOf(context.getSystemService(android.app.KeyguardManager::class.java))
             .setKeyguardLocked(true)
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall().copy(viaArkCall = true), silentRing = true)
         // Voice-only mode: no channel ringtone under the announcement, but the
         // full-screen intent still needs a HIGH channel to light the screen.
@@ -114,7 +118,7 @@ class CallNotificationsTest {
         // stack a second set of answer/decline buttons on top of it. A
         // CallStyle notification demands a full-screen intent, and both of
         // those are what make the system draw the banner.
-        val notification = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val notification = notices().buildIncomingCall(incomingCall())
         assertEquals(NotificationCompat.CATEGORY_CALL, notification.category)
         assertNull(notification.fullScreenIntent)
         assertEquals(0, notification.extras.getInt(NotificationCompat.EXTRA_CALL_TYPE))
@@ -122,19 +126,19 @@ class CallNotificationsTest {
 
     @Test
     fun theRingingNotificationKeepsAnswerAndDeclineInTheShade() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val notification = notices().buildIncomingCall(incomingCall())
         assertEquals(2, notification.actions.size)
     }
 
     @Test
     fun theRingingNotificationStillRingsInsistently() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val notification = notices().buildIncomingCall(incomingCall())
         assertEquals(Notification.FLAG_INSISTENT, notification.flags and Notification.FLAG_INSISTENT)
     }
 
     @Test
     fun theRingingChannelsAreQuietEnoughToNotBanner() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         notifications.ensureChannels()
         val manager = context.getSystemService(NotificationManager::class.java)
         listOf(CallNotifications.CHANNEL_INCOMING, CallNotifications.CHANNEL_INCOMING_SILENT)
@@ -148,13 +152,13 @@ class CallNotificationsTest {
 
     @Test
     fun incomingNotificationIsFullyVisibleOnTheLockScreen() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val notification = notices().buildIncomingCall(incomingCall())
         assertEquals(NotificationCompat.VISIBILITY_PUBLIC, notification.visibility)
     }
 
     @Test
     fun answerActionOpensInCallActivityWithAnswerAction() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val notification = notices().buildIncomingCall(incomingCall())
         val activityIntents = notification.actions.mapNotNull { action ->
             shadowOf(action.actionIntent).savedIntent
         }.filter { it.component == ComponentName(context, InCallActivity::class.java) }
@@ -166,7 +170,7 @@ class CallNotificationsTest {
 
     @Test
     fun declineActionStaysABroadcastToCallActionReceiver() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val notification = notices().buildIncomingCall(incomingCall())
         val broadcastIntents = notification.actions.mapNotNull { action ->
             shadowOf(action.actionIntent).savedIntent
         }.filter { it.component == ComponentName(context, CallActionReceiver::class.java) }
@@ -178,7 +182,7 @@ class CallNotificationsTest {
 
     @Test
     fun callerNameFallsBackToNumberThenUnknown() {
-        val named = CallNotifications(context) { java.util.Optional.empty() }.buildIncomingCall(incomingCall())
+        val named = notices().buildIncomingCall(incomingCall())
         assertTrue(named.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.contains("Alice") == true)
     }
 
@@ -188,7 +192,7 @@ class CallNotificationsTest {
         // matches the people attached to the notification, so an ARK ring
         // without the caller's tel: URI is silenced even for a starred
         // contact while the same person's carrier call rings (8a, 2026-10-07).
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall().copy(viaArkCall = true))
         val people = notification.extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST)
         assertEquals(listOf("tel:0401234567"), people?.map { it.uri })
@@ -196,7 +200,7 @@ class CallNotificationsTest {
 
     @Test
     fun incomingNotificationWithoutANumberStillNamesTheCaller() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall().copy(number = null, displayName = "Hidden"))
         val people = notification.extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST)
         assertEquals(listOf("Hidden"), people?.map { it.name.toString() })
@@ -205,7 +209,7 @@ class CallNotificationsTest {
 
     @Test
     fun silencedRingHasNoHeadsUpAndNoInsistentRing() {
-        val notification = CallNotifications(context) { java.util.Optional.empty() }
+        val notification = notices()
             .buildIncomingCall(incomingCall(), silentRing = true, quiet = true)
         assertEquals(CallNotifications.CHANNEL_INCOMING_SILENCED, notification.channelId)
         assertNull(notification.fullScreenIntent)
@@ -217,14 +221,14 @@ class CallNotificationsTest {
 
     @Test
     fun incomingNotificationsAreUsableByDefault() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         notifications.ensureChannels()
         assertTrue(notifications.incomingNotificationsUsable())
     }
 
     @Test
     fun globallyDisabledNotificationsAreReportedUnusable() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         notifications.ensureChannels()
         val manager = context.getSystemService(NotificationManager::class.java)
         shadowOf(manager).setNotificationsEnabled(false)
@@ -233,7 +237,7 @@ class CallNotificationsTest {
 
     @Test
     fun aDisabledIncomingChannelIsReportedUnusable() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -247,7 +251,7 @@ class CallNotificationsTest {
 
     @Test
     fun voiceOnlyModePostsOnTheSilentChannel() {
-        val notifications = CallNotifications(context) { java.util.Optional.empty() }
+        val notifications = notices()
         assertEquals(
             CallNotifications.CHANNEL_INCOMING,
             notifications.buildIncomingCall(incomingCall()).channelId,
@@ -260,7 +264,7 @@ class CallNotificationsTest {
 
     @Test fun lockedAnswerUsesABroadcastEvenAfterSilencing() {
         shadowOf(context.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
-        val notices = CallNotifications(context) { java.util.Optional.empty() }
+        val notices = notices()
         for (quiet in listOf(false, true)) {
             val actions = notices.buildIncomingCall(incomingCall(), quiet = quiet).actions
             assertEquals(2, actions.size)
@@ -276,7 +280,7 @@ class CallNotificationsTest {
     }
 
     @Test fun ongoingChannelIsVisibleSilentAndHasOnlyTheCurrentHangUp() {
-        val notices = CallNotifications(context) { java.util.Optional.empty() }
+        val notices = notices()
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("ongoing_calls", "old", NotificationManager.IMPORTANCE_LOW))
         notices.ensureChannels()
@@ -299,6 +303,6 @@ class CallNotificationsTest {
 
     @Test @Config(sdk = [30])
     fun olderPhonesNeverRequireTheFullScreenGrant() {
-        assertTrue(CallNotifications(context) { java.util.Optional.empty() }.canUseFullScreenIntent())
+        assertTrue(notices().canUseFullScreenIntent())
     }
 }

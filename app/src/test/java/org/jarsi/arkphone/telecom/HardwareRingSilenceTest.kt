@@ -6,8 +6,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Vibrator
 import android.telecom.Call
 import java.util.concurrent.TimeUnit
 import androidx.test.core.app.ApplicationProvider
@@ -63,6 +65,44 @@ class HardwareRingSilenceTest {
         }, Clock { 1234L }).also { ui.added(it); ui.showIncoming(it) }
 
     private fun channel() = notifications.getNotification(CallNotifications.NOTIFICATION_ID)?.channelId
+
+    @Test fun bothPowerKeyPathsAndRemoteRemovalCancelTheActualRepeatingVibration() {
+        notifications.setNotificationPolicyAccessGranted(true)
+        context.getSystemService(NotificationManager::class.java)
+            .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        context.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        val motor = shadowOf(context.getSystemService(Vibrator::class.java))
+        val controller = service.callController
+        val notices = service.callNotifications
+        notices.ensureChannels()
+        controller.onCallAdded(FakeCallHandle("carrier"))
+        notices.showIncomingCall(controller.calls.value.single())
+        assertTrue(motor.isVibrating)
+        service.onSilenceRinger()
+        assertFalse(motor.isVibrating)
+        controller.onCallRemoved("carrier")
+        val ark = incoming()
+        assertTrue(motor.isVibrating)
+        screen(false)
+        assertFalse(motor.isVibrating)
+        ui.removed(ark.id)
+        screen(true)
+        val next = incoming()
+        assertTrue(motor.isVibrating)
+        ui.removed(next.id)
+        assertFalse(motor.isVibrating)
+        assertEquals(null, channel())
+    }
+
+    @Test fun rejectFollowedByLateTelecomSilenceDoesNotExposeABlockedCaller() {
+        val handle = FakeCallHandle()
+        service.callController.onCallAdded(handle)
+        service.carrierRingAlerts.begin(handle.id)
+        service.callController.reject(handle.id)
+        service.onSilenceRinger()
+        assertTrue(handle.rejected)
+        assertEquals(null, channel())
+    }
 
     // Count the power-key silence watches separately from the answer-button refresh.
     private fun receivers() = shadowOf(context).getReceiversForIntent(Intent(Intent.ACTION_SCREEN_OFF))

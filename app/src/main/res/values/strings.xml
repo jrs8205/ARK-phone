@@ -407,4 +407,6 @@
     <string name="clipboard_paste_number">Paste number</string>
     <string name="clipboard_dismiss">Dismiss clipboard suggestion</string>
     <string name="clipboard_no_number">No phone number on the clipboard</string>
+    <string name="notification_channel_call_controls">Call controls</string>
+    <string name="notification_channel_ark_call_controls">ARK call controls</string>
 </resources>

@@ -402,4 +402,6 @@
     <string name="clipboard_paste_number">Kleebi number</string>
     <string name="clipboard_dismiss">Peida lõikelaua soovitus</string>
     <string name="clipboard_no_number">Lõikelaual pole telefoninumbrit</string>
+    <string name="notification_channel_call_controls">Kõne juhtnupud</string>
+    <string name="notification_channel_ark_call_controls">ARK-kõne juhtnupud</string>
 </resources>

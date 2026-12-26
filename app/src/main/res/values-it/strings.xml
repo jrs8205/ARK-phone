@@ -412,4 +412,6 @@
     <string name="clipboard_paste_number">Incolla numero</string>
     <string name="clipboard_dismiss">Nascondi suggerimento degli appunti</string>
     <string name="clipboard_no_number">Nessun numero di telefono negli appunti</string>
+    <string name="notification_channel_call_controls">Comandi di chiamata</string>
+    <string name="notification_channel_ark_call_controls">Comandi di chiamata ARK</string>
 </resources>

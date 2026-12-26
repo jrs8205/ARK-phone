@@ -402,4 +402,6 @@
     <string name="clipboard_paste_number">Nummer einfügen</string>
     <string name="clipboard_dismiss">Vorschlag aus der Zwischenablage ausblenden</string>
     <string name="clipboard_no_number">Keine Telefonnummer in der Zwischenablage</string>
+    <string name="notification_channel_call_controls">Anrufsteuerung</string>
+    <string name="notification_channel_ark_call_controls">Steuerung für ARK-Anrufe</string>
 </resources>

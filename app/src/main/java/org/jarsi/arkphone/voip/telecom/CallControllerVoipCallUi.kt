@@ -12,6 +12,7 @@ import org.jarsi.arkphone.telecom.CallStatus
 import org.jarsi.arkphone.telecom.CallerAnnouncer
 import org.jarsi.arkphone.telecom.RingSilencer
 import org.jarsi.arkphone.telecom.RingingScreenOff
+import org.jarsi.arkphone.telecom.isOffHook
 import org.jarsi.arkphone.ui.incall.InCallActivity
 import org.jarsi.arkphone.voip.VoipForegroundService
 import javax.inject.Inject
@@ -61,14 +62,12 @@ class CallControllerVoipCallUi @Inject constructor(
             val ringing = callController.calls.value.firstOrNull { it.id == info.id && it.status == CallStatus.RINGING }
             if (ringing != null) ringSilencer.silenceRinging(ringing)
         }
-        // The same announce contract as a ringing carrier call: the announcer
-        // decides what to speak from settings, and voice-only mode silences
-        // the channel ringtone under it — an ARK call used to ring the tone
-        // over a setting that had turned it off (field-hit 2026-08-09 17:53).
+        // Voice-only suppresses the ringtone on both alert paths.
         callerAnnouncer.onRinging(info)
         callNotifications.showIncomingCall(
             info,
             silentRing = settingsCache.current.announceMode == AnnounceMode.VOICE_ONLY,
+            waiting = callController.calls.value.any { it.status.isOffHook },
             // With the app in the background, openCallScreen is a blocked
             // background launch — the heads-up banner is then the only
             // answer surface and must not be suppressed.
@@ -93,7 +92,7 @@ class CallControllerVoipCallUi @Inject constructor(
         // This path is an answer. Unlike a power-key silence it retires both actions.
         screenOff.stop(handle.id)
         callerAnnouncer.onRingingStopped(handle.id)
-        callNotifications.clear()
+        callNotifications.stopRinging(handle.id)
     }
 
     override fun clearNotification() {

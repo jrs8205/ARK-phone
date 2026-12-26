@@ -402,4 +402,6 @@
     <string name="clipboard_paste_number">Liitä numero</string>
     <string name="clipboard_dismiss">Piilota leikepöytäehdotus</string>
     <string name="clipboard_no_number">Leikepöydällä ei ole puhelinnumeroa</string>
+    <string name="notification_channel_call_controls">Puhelun painikkeet</string>
+    <string name="notification_channel_ark_call_controls">ARK-puhelun painikkeet</string>
 </resources>

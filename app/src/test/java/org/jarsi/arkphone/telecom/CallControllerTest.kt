@@ -54,6 +54,33 @@ private class FakeAudioController : InCallAudioController {
 
 class CallControllerTest {
 
+    @Test fun ringStopsBeforeCarrierActionsAndAlsoOnRemoteEndOrRemoval() {
+        val stopped = mutableListOf<String>()
+        val controller = CallController(stopRinging = { stopped += it })
+        val first = FakeCallHandle("first")
+        val second = FakeCallHandle("second")
+        controller.onCallAdded(first)
+        controller.answer("first")
+        assertEquals(listOf("first"), stopped)
+        first.telecomState = Call.STATE_ACTIVE
+        controller.onCallChanged()
+        stopped.clear()
+        controller.onCallAdded(second)
+        controller.reject("first")
+        controller.answer("gone")
+        assertTrue(stopped.isEmpty())
+        controller.reject("second")
+        assertEquals(listOf("second"), stopped)
+        stopped.clear()
+        second.telecomState = Call.STATE_DISCONNECTING
+        controller.onCallChanged()
+        assertEquals(listOf("second"), stopped)
+        controller.onCallRemoved("second")
+        controller.onCallAdded(FakeCallHandle("third", viaArkCall = true))
+        controller.onCallRemoved("third")
+        assertEquals(listOf("second", "third"), stopped)
+    }
+
     @Test
     fun digitsAndPendingStopsBelongToTheAddressedCall() {
         val controller = CallController()

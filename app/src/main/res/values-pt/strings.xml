@@ -412,4 +412,6 @@
     <string name="clipboard_paste_number">Colar número</string>
     <string name="clipboard_dismiss">Ocultar sugestão da área de transferência</string>
     <string name="clipboard_no_number">Nenhum número de telefone na área de transferência</string>
+    <string name="notification_channel_call_controls">Controlos de chamada</string>
+    <string name="notification_channel_ark_call_controls">Controlos de chamada ARK</string>
 </resources>

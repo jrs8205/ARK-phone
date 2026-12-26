@@ -16,18 +16,22 @@ class CarrierRingAlerts @Inject constructor() {
     class Ring {
         var admitted = false
         var silenced = false
+        var retired = false
     }
 
     private val rings = mutableMapOf<String, Ring>()
 
     fun begin(id: String): Ring = Ring().also { rings[id] = it }
-    fun current(id: String): Ring? = rings[id]
+    fun current(id: String): Ring? = rings[id]?.takeUnless { it.retired }
+    // Until Telecom acknowledges an answer/reject, late power-key callbacks
+    // must not put the buttons back or expose a blocked caller.
+    fun retire(id: String) { rings[id]?.retired = true }
     fun end(id: String) { rings.remove(id) }
 
     fun deferSilence(id: String): Boolean {
         val ring = rings[id] ?: return false
         ring.silenced = true
-        return !ring.admitted
+        return ring.retired || !ring.admitted
     }
 }
 
@@ -40,8 +44,6 @@ class AndroidRingSilencer @Inject constructor(
     override fun silenceRinging(info: CallInfo) {
         screenOff.stop(info.id)
         if (carrierRingAlerts.deferSilence(info.id)) return
-        // Announcement first, and never let a notification failure take the
-        // in-call UI down with it — that hands the call to the system dialer.
         callerAnnouncer.onRingingStopped(info.id)
         runCatching { callNotifications.silenceRinging(info) }
             .onFailure { Log.e("ArkPhone", "Silencing the ring notification failed", it) }

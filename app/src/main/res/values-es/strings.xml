@@ -412,4 +412,6 @@
     <string name="clipboard_paste_number">Pegar número</string>
     <string name="clipboard_dismiss">Ocultar sugerencia del portapapeles</string>
     <string name="clipboard_no_number">No hay ningún número de teléfono en el portapapeles</string>
+    <string name="notification_channel_call_controls">Controles de llamada</string>
+    <string name="notification_channel_ark_call_controls">Controles de llamada ARK</string>
 </resources>

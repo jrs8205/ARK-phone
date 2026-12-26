@@ -412,4 +412,6 @@
     <string name="clipboard_paste_number">Coller le numéro</string>
     <string name="clipboard_dismiss">Masquer la suggestion du presse-papiers</string>
     <string name="clipboard_no_number">Aucun numéro de téléphone dans le presse-papiers</string>
+    <string name="notification_channel_call_controls">Commandes d’appel</string>
+    <string name="notification_channel_ark_call_controls">Commandes d’appel ARK</string>
 </resources>

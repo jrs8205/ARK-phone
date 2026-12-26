@@ -117,7 +117,10 @@ class CallerAnnouncer @Inject constructor(
             ringingCallId = null
             job?.cancel()
         }
-        stopSpeech(callId)
+        // A failed speech service must not prevent stopping the ringtone
+        // or completing an answer or reject.
+        runCatching { stopSpeech(callId) }
+            .onFailure { android.util.Log.e("ArkPhone", "Cannot stop announcement", it) }
     }
 
     fun onWhatsAppRinging(notificationKey: String, callerName: String?, callerNumber: String? = null) {
