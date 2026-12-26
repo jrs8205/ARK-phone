@@ -23,8 +23,9 @@ run ARK-phone. They are off until you create a code.
 2. Type a nickname — the name your friends will see — and tap
    **Create ARK code**. The code looks like `ARK-XXXX-XXXX`.
 3. Tap **Share code** to send it to the people you want to call.
-4. Allow the microphone and notifications when asked. To ring on a locked
-   screen, also allow the full-screen notification when the app offers it.
+4. Allow the microphone and notifications when asked. For the call screen on
+   a locked phone, also allow full-screen notifications: see
+   [ARK calls on a locked phone](#ark-calls-on-a-locked-phone).
 
 Use a code on one phone only. A new phone gets a new code — or your old one
 through a [backup](#backup-and-restore).
@@ -52,6 +53,34 @@ permission; without it the mark is not shown and calls go over the carrier.
 
 An incoming ARK call rings like any other call, also on a locked and sleeping
 phone, and appears in the history like any other call.
+
+### ARK calls on a locked phone
+
+An incoming ARK call rings on a locked phone in any case. What you see depends
+on one Android setting, **Full-screen notifications**:
+
+- **Allowed**: the call screen opens over the lock screen, as it does for an
+  ordinary call.
+- **Not allowed**: only a notification appears. You can still answer or
+  decline from that notification without unlocking the phone, and end the call
+  from the lock screen.
+
+Android can leave this setting off after the app is installed or updated, and
+it does not tell you. Check it once, and again if the call screen stops
+appearing:
+
+1. Open ARK-phone. When the access is missing, the Home tab and
+   **Settings → ARK internet calls** show the notice *Allow full-screen
+   notifications to show incoming ARK calls automatically on the lock screen*.
+   Tap **Open settings** and switch the access on. The notice disappears when
+   you return.
+2. Or open it from the phone's own settings: **Settings → Apps → Special app
+   access → Full-screen notifications → ARK-phone**. The names differ a little
+   between phone makers; searching the settings for "full-screen" finds the
+   page.
+
+Ordinary carrier calls do not need this setting: their call screen always
+opens over the lock screen.
 
 ### Switch ARK calls off
 
@@ -206,9 +235,12 @@ ARK-phone alone in the system's app language settings.
   not reachable within a few seconds: it was off, had no internet, had ARK
   calls switched off, or had not allowed the microphone. The call still went
   through, over the carrier.
+- **An incoming ARK call shows only a notification on a locked phone, not the
+  call screen.** Android has full-screen notifications switched off for
+  ARK-phone. Switch them on as described in
+  [ARK calls on a locked phone](#ark-calls-on-a-locked-phone).
 - **Incoming ARK calls do not ring on a locked phone.** Allow notifications
-  and the full-screen notification for ARK-phone (the ARK screen asks for
-  both), and exclude ARK-phone from battery optimisation in the system
+  for ARK-phone and exclude it from battery optimisation in the system
   settings.
 - **The caller's name is not spoken.** Check the speech engine in
   **Settings → Spoken caller announcement**; the screen says when the engine

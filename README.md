@@ -39,6 +39,8 @@ you already use — not from a separate messenger.
   new phone
 
 Step-by-step instructions are in the [user guide](docs/USAGE.md#ark-internet-calls).
+For the call screen on a locked phone Android needs one setting switched on:
+see [ARK calls on a locked phone](docs/USAGE.md#ark-calls-on-a-locked-phone).
 
 ## A complete phone and messaging app
 
