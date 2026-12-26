@@ -49,6 +49,19 @@ class InCallActivity : ComponentActivity() {
 
     @Inject lateinit var callController: CallController
 
+    @Inject lateinit var notifications: CallNotifications
+
+    // A permission dialog can pause us while the call controls remain on screen.
+    override fun onStart() {
+        super.onStart()
+        notifications.callScreenVisible(true)
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) notifications.callScreenVisible(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         callController.onInCallUiVisibility(true)

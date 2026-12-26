@@ -418,7 +418,9 @@
     <string name="settings_answer_on_speaker_title">Odbieraj w trybie głośnomówiącym</string>
     <string name="settings_answer_on_speaker_description">Używaj głośnika przy odbieraniu, gdy słuchawki ani urządzenia Bluetooth nie są dostępne.</string>
     <string name="search_number_web">Szukaj w sieci</string>
-    <string name="search_number_question">Wyszukać %1$s w sieci? Przeglądarka lub aplikacja do wyszukiwania wyśle ten numer do swojej wyszukiwarki.</string>
+    <string name="notification_channel_carrier_banner">Baner połączeń operatora</string>
+    <string name="settings_search_engine">Wyszukiwarka</string>
+    <string name="search_number_question">Wyszukać %1$s w sieci? Przeglądarka wyśle ten numer do wyszukiwarki %2$s.</string>
     <string name="clipboard_paste_number">Wklej numer</string>
     <string name="clipboard_dismiss">Ukryj sugestię ze schowka</string>
     <string name="clipboard_no_number">Brak numeru telefonu w schowku</string>

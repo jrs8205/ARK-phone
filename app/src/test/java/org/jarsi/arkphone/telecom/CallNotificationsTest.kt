@@ -279,6 +279,36 @@ class CallNotificationsTest {
         assertTrue(!notices.buildIncomingCall(ark).actions.last().actionIntent.isActivity)
     }
 
+    @org.robolectric.annotation.Implements(NotificationManager::class)
+    class FullScreenAccess : org.robolectric.shadows.ShadowNotificationManager() {
+        var allowed = false
+        @org.robolectric.annotation.Implementation
+        fun canUseFullScreenIntent() = allowed
+    }
+
+    @Test @Config(shadows = [FullScreenAccess::class])
+    fun arkAnswerChoiceIsIndependentOfFullScreenAccess() {
+        val ark = incomingCall().copy(viaArkCall = true, displayName = "", number = "")
+        val keyguard = shadowOf(context.getSystemService(android.app.KeyguardManager::class.java))
+        val manager = shadowOf(context.getSystemService(NotificationManager::class.java)) as FullScreenAccess
+        for (access in listOf(false, true)) {
+            manager.allowed = access
+            assertEquals(access, notices().canUseFullScreenIntent())
+            for (locked in listOf(false, true)) {
+                keyguard.setKeyguardLocked(locked)
+                for (granted in listOf(false, true)) {
+                    if (granted) shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+                    else shadowOf(context).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+                    val notice = notices().buildIncomingCall(ark)
+                    val answer = notice.actions.last().actionIntent
+                    assertEquals(locked && granted, answer.isService)
+                    assertEquals(!locked || !granted, answer.isActivity)
+                    assertEquals(2, notice.actions.size)
+                }
+            }
+        }
+    }
+
     @Test fun ongoingChannelIsVisibleSilentAndHasOnlyTheCurrentHangUp() {
         val notices = notices()
         val manager = context.getSystemService(NotificationManager::class.java)

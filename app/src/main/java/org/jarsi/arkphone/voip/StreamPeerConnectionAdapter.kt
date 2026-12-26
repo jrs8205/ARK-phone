@@ -1,7 +1,7 @@
 package org.jarsi.arkphone.voip
 
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -26,17 +26,27 @@ class StreamPeerConnectionAdapterFactory(
     override fun create(
         iceServers: List<IceServerConfig>,
         relayOnly: Boolean,
-    ): PeerConnectionAdapter = StreamPeerConnectionAdapter(provider.factory, iceServers, relayOnly)
+    ): PeerConnectionAdapter {
+        // One consumer per connection. Keep even a synchronous recorder error
+        // during initialization, before the session has subscribed.
+        val events = Channel<AdapterEvent>(Channel.UNLIMITED)
+        val factory = provider.create { events.trySend(AdapterEvent.MicrophoneFailed) }
+        return try {
+            StreamPeerConnectionAdapter(factory, iceServers, relayOnly, events)
+        } catch (e: Exception) {
+            factory.dispose()
+            throw e
+        }
+    }
 }
 
 class StreamPeerConnectionAdapter(
-    factory: PeerConnectionFactory,
+    private val factory: PeerConnectionFactory,
     iceServers: List<IceServerConfig>,
     relayOnly: Boolean,
+    private val callbacks: Channel<AdapterEvent>,
 ) : PeerConnectionAdapter {
-
-    private val _events = MutableSharedFlow<AdapterEvent>(extraBufferCapacity = 32)
-    override val events: SharedFlow<AdapterEvent> = _events
+    override val events = callbacks.receiveAsFlow()
 
     private val observer = object : PeerConnection.Observer {
         override fun onIceCandidate(candidate: IceCandidate) {
@@ -45,15 +55,15 @@ class StreamPeerConnectionAdapter(
                 put("sdpMLineIndex", candidate.sdpMLineIndex)
                 put("sdp", candidate.sdp)
             }
-            _events.tryEmit(AdapterEvent.LocalIceCandidate(json.toString()))
+            callbacks.trySend(AdapterEvent.LocalIceCandidate(json.toString()))
         }
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
             when (newState) {
                 PeerConnection.PeerConnectionState.CONNECTED ->
-                    _events.tryEmit(AdapterEvent.Connected)
+                    callbacks.trySend(AdapterEvent.Connected)
                 PeerConnection.PeerConnectionState.FAILED ->
-                    _events.tryEmit(AdapterEvent.Failed)
+                    callbacks.trySend(AdapterEvent.Failed)
                 else -> Unit
             }
         }
@@ -176,12 +186,14 @@ class StreamPeerConnectionAdapter(
     }
 
     override fun close() {
+        callbacks.close()
         // These are native-backed objects: close() alone leaves the media
         // stack allocated, and a soak of calls runs the process out of it.
         runCatching { connection.close() }
         runCatching { connection.dispose() }
         runCatching { audioTrack.dispose() }
         runCatching { audioSource.dispose() }
+        runCatching { factory.dispose() }
     }
 
     private suspend fun suspendSdp(

@@ -1,6 +1,10 @@
 package org.jarsi.arkphone.voip
 
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+
+internal fun SignalingMessage.callStamp(): String? =
+    (payload?.get("callId") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
 
 /** One signaling frame with its emission order stamped on. */
 data class StampedSignal(val seq: Long, val message: SignalingMessage)
@@ -18,6 +22,7 @@ data class IncomingArkCall(
     val sinceSeq: Long = 0L,
     /** The caller's stamp for this attempt; null from an older build. */
     val callId: String? = null,
+    val technicalEnds: Boolean = false,
 )
 
 /**
@@ -30,17 +35,21 @@ data class IncomingArkCall(
  * ringing session existed, so the seed is their only way in.
  */
 fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
-    val live = LinkedHashMap<String, Pair<String, String?>>()
+    val live = LinkedHashMap<String, IncomingArkCall>()
     val candidates = HashMap<String, MutableList<String>>()
     for (message in messages) {
         // `from` is server-attested; a frame without one is not a real call.
         val from = message.from ?: continue
+        val stamp = message.callStamp()
+        if (message.payload?.containsKey("callId") == true && stamp == null) continue
         when (message.type) {
             SignalingTypes.CALL_OFFER -> {
                 val sdp = message.payload?.get("sdp")?.jsonPrimitive?.content ?: continue
-                val callId = message.payload["callId"]?.jsonPrimitive?.content
                 live.remove(from)
-                live[from] = sdp to callId
+                live[from] = IncomingArkCall(
+                    from, sdp, callId = stamp,
+                    technicalEnds = stamp != null && message.payload["technicalEnds"] == JsonPrimitive(true),
+                )
                 candidates.remove(from)
             }
             SignalingTypes.CALL_END, SignalingTypes.CALL_REJECT -> {
@@ -48,9 +57,12 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
                 // queue can flush an earlier attempt's end after the live
                 // offer, and both carry stamps that prove the mismatch. An
                 // unstamped side (an older build) still cancels.
-                val cancelStamp = message.payload?.get("callId")?.jsonPrimitive?.content
-                val offerStamp = live[from]?.second
-                if (cancelStamp == null || offerStamp == null || cancelStamp == offerStamp) {
+                val offerStamp = live[from]?.callId
+                if (message.type == SignalingTypes.CALL_END &&
+                    message.payload?.get("reason") == JsonPrimitive(MICROPHONE_FAILED) &&
+                    (stamp == null || stamp != offerStamp)
+                ) continue
+                if (stamp == null || offerStamp == null || stamp == offerStamp) {
                     live.remove(from)
                     candidates.remove(from)
                 }
@@ -61,10 +73,8 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
                 // Same stamp rule as the cancels: an earlier attempt's late
                 // candidates can trail the live offer in the flush, and
                 // seeding them would poison the new session's ICE.
-                val candidateStamp = message.payload["callId"]?.jsonPrimitive?.content
-                val offerStamp = live[from]?.second
-                val sameAttempt =
-                    candidateStamp == null || offerStamp == null || candidateStamp == offerStamp
+                val offerStamp = live[from]?.callId
+                val sameAttempt = stamp == null || offerStamp == null || stamp == offerStamp
                 if (live.containsKey(from) && sameAttempt) {
                     candidates.getOrPut(from) { mutableListOf() }.add(candidate)
                 }
@@ -73,10 +83,5 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
         }
     }
     val newest = live.entries.lastOrNull() ?: return null
-    return IncomingArkCall(
-        newest.key,
-        newest.value.first,
-        candidates[newest.key].orEmpty(),
-        callId = newest.value.second,
-    )
+    return newest.value.copy(iceCandidates = candidates[newest.key].orEmpty())
 }

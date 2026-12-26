@@ -398,7 +398,9 @@
     <string name="settings_answer_on_speaker_title">Vastaa kaiuttimella</string>
     <string name="settings_answer_on_speaker_description">Puhelu alkaa kaiuttimella, jos kuulokkeita tai Bluetooth-laitetta ei ole käytettävissä.</string>
     <string name="search_number_web">Hae verkosta</string>
-    <string name="search_number_question">Haetaanko numeroa %1$s verkosta? Selain tai hakusovellus lähettää numeron käyttämälleen hakupalvelulle.</string>
+    <string name="notification_channel_carrier_banner">Operaattoripuhelun ilmoituspalkki</string>
+    <string name="settings_search_engine">Hakukone</string>
+    <string name="search_number_question">Haetaanko numeroa %1$s verkosta? Selain lähettää numeron hakupalveluun %2$s.</string>
     <string name="clipboard_paste_number">Liitä numero</string>
     <string name="clipboard_dismiss">Piilota leikepöytäehdotus</string>
     <string name="clipboard_no_number">Leikepöydällä ei ole puhelinnumeroa</string>

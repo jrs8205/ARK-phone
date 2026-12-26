@@ -125,7 +125,7 @@ object VoipModule {
         identityRepository: ArkIdentityRepository,
         provider: PeerConnectionFactoryProvider,
     ): VoipMediaSessionFactory =
-        VoipMediaSessionFactory { peerCode, offerSdp, remoteCandidates, sinceSeq, callId, scope ->
+        VoipMediaSessionFactory { peerCode, offerSdp, remoteCandidates, sinceSeq, callId, technicalEnds, scope ->
         WebRtcCallSession(
             // Negative horizon = an outgoing call: nothing before this moment
             // may replay into it.
@@ -151,6 +151,7 @@ object VoipModule {
             initialOfferSdp = offerSdp,
             initialRemoteCandidates = remoteCandidates,
             initialCallId = callId,
+            technicalEnds = technicalEnds,
         )
     }
 

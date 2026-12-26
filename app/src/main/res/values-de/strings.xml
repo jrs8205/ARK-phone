@@ -398,7 +398,9 @@
     <string name="settings_answer_on_speaker_title">Mit Lautsprecher annehmen</string>
     <string name="settings_answer_on_speaker_description">Beim Annehmen den Lautsprecher nutzen, wenn kein Headset oder Bluetooth-Gerät verfügbar ist.</string>
     <string name="search_number_web">Im Web suchen</string>
-    <string name="search_number_question">Im Web nach %1$s suchen? Dein Browser oder deine Such-App sendet die Nummer an den verwendeten Suchdienst.</string>
+    <string name="notification_channel_carrier_banner">Banner für Mobilfunkanrufe</string>
+    <string name="settings_search_engine">Suchmaschine</string>
+    <string name="search_number_question">Im Web nach %1$s suchen? Dein Browser sendet die Nummer an %2$s.</string>
     <string name="clipboard_paste_number">Nummer einfügen</string>
     <string name="clipboard_dismiss">Vorschlag aus der Zwischenablage ausblenden</string>
     <string name="clipboard_no_number">Keine Telefonnummer in der Zwischenablage</string>

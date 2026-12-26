@@ -12,11 +12,14 @@ interface VoipTelecom {
     /**
      * False when the platform refuses the call outright — the caller must not
      * proceed. Registration is asynchronous under the hood, so a later refusal
-     * arrives through [onFailed] instead of the return value.
+     * arrives through [onFailed] instead of the return value. [onReady] marks
+     * the start of Telecom's CallStyle watch. [onSystemAnswer] suspends until
+     * recording is permitted or the attempt has failed.
      */
     fun add(
         handle: VoipCallHandle,
-        onSystemAnswer: () -> Unit,
+        onReady: () -> Unit,
+        onSystemAnswer: suspend () -> Boolean,
         onSystemDisconnect: () -> Unit,
         onRoutes: (SpeakerRoutes) -> Unit,
         onFailed: () -> Unit,
@@ -47,14 +50,14 @@ interface VoipCallUi {
     fun added(handle: VoipCallHandle)
     fun changed()
     fun removed(id: String)
-    fun showIncoming(handle: VoipCallHandle)
     fun showOngoing(handle: VoipCallHandle)
 
     /** Kills the insistent ringtone the moment the call is answered. */
     fun silenceRinging(handle: VoipCallHandle)
     fun clearNotification()
     fun openCallScreen()
-    fun startCallService()
+    /** A successful request alone does not grant recording. Complete only after promotion. */
+    fun startCallService(handle: VoipCallHandle, microphone: Boolean, result: (Boolean) -> Unit)
     fun stopCallService()
 
     /** Mounts this call's mute/speaker handler behind the in-call buttons. */

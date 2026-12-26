@@ -7,6 +7,20 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FlushReconcilerTest {
+    @Test fun technicalEndsNeedAnExactStampEvenInAnInboxFlush() {
+        val offer = SignalingMessage(type = SignalingTypes.CALL_OFFER, from = "peer",
+            payload = buildJsonObject { put("sdp", "s"); put("callId", "x") })
+        val end = SignalingMessage(type = SignalingTypes.CALL_END, from = "peer",
+            payload = buildJsonObject { put("reason", "microphone-failed") })
+        assertEquals("x", reconcileFlush(listOf(offer, end))?.callId)
+    }
+
+    @Test fun technicalEndSupportTravelsWithTheChosenOffer() {
+        val offer = SignalingMessage(type = SignalingTypes.CALL_OFFER, from = "peer",
+            payload = buildJsonObject { put("sdp", "s"); put("callId", "x"); put("technicalEnds", true) })
+        assertEquals(true, reconcileFlush(listOf(offer))?.technicalEnds)
+    }
+
 
     private fun offer(from: String, sdp: String, callId: String? = null) = SignalingMessage(
         type = SignalingTypes.CALL_OFFER,

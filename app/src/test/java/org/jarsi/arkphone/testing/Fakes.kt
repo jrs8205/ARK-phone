@@ -14,6 +14,7 @@ import org.jarsi.arkphone.data.SimRepository
 import org.jarsi.arkphone.data.SpeedDialRepository
 import org.jarsi.arkphone.data.WhatsAppCallLogRepository
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.Contact
@@ -109,6 +110,9 @@ class FakeContactsRepository : ContactsRepository {
 class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepository {
     val state = MutableStateFlow(initial)
     override val settings: Flow<Settings> = state
+    override suspend fun setSearchEngine(engine: SearchEngine) {
+        state.value = state.value.copy(searchEngine = engine)
+    }
     override suspend fun setAnnounceMode(mode: AnnounceMode) {
         state.value = state.value.copy(announceMode = mode)
     }

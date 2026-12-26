@@ -8,9 +8,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+
+internal const val MICROPHONE_FAILED = "microphone-failed"
 
 sealed interface VoipCallState {
     data object Idle : VoipCallState
@@ -29,6 +32,7 @@ class WebRtcCallSession(
     initialOfferSdp: String? = null,
     initialRemoteCandidates: List<String> = emptyList(),
     initialCallId: String? = null,
+    private var technicalEnds: Boolean = false,
 ) : VoipMediaSession {
     private val _state = MutableStateFlow<VoipCallState>(VoipCallState.Idle)
     override val state: StateFlow<VoipCallState> = _state.asStateFlow()
@@ -45,6 +49,7 @@ class WebRtcCallSession(
     // from the offer; a frame stamped for any other call — a stale end resent
     // out of a dead socket's queue — must not touch this one. Null from an
     // older build's frame is accepted unchecked.
+    private var outgoing = false
     private var callId: String = initialCallId ?: java.util.UUID.randomUUID().toString()
 
     var relayOnly: Boolean = false
@@ -87,6 +92,7 @@ class WebRtcCallSession(
 
     override fun placeCall() {
         if (_state.value != VoipCallState.Idle) return
+        outgoing = true
         _state.value = VoipCallState.Connecting
         scope.launch {
             val adapter = openAdapter(notifyPeer = false) ?: return@launch
@@ -97,7 +103,11 @@ class WebRtcCallSession(
                 end("media-error", notifyPeer = false)
                 return@launch
             }
-            signaling.send(frame(SignalingTypes.CALL_OFFER) { put("sdp", offer) })
+            if (activeAdapter !== adapter) return@launch
+            signaling.send(frame(SignalingTypes.CALL_OFFER) {
+                put("sdp", offer)
+                put("technicalEnds", true)
+            })
         }
     }
 
@@ -147,6 +157,17 @@ class WebRtcCallSession(
         end("local-reject", notifyPeer = false)
     }
 
+    override fun microphoneFailed() {
+        if (_state.value is VoipCallState.Ended) return
+        // A 1.30 caller treats ANY delivered end as deliberate. Let its existing
+        // timeout run if we could not pick up. Connected calls always need an end.
+        val notify = outgoing || technicalEnds || _state.value == VoipCallState.InCall
+        if (notify && _state.value != VoipCallState.Idle) {
+            signaling.send(frame(SignalingTypes.CALL_END) { put("reason", MICROPHONE_FAILED) })
+        }
+        end(MICROPHONE_FAILED, notifyPeer = false)
+    }
+
     override fun hangUp() {
         when (_state.value) {
             is VoipCallState.Ended -> return
@@ -177,6 +198,7 @@ class WebRtcCallSession(
 
     private suspend fun openAdapter(notifyPeer: Boolean): PeerConnectionAdapter? {
         val iceServers = fetchIceServers()
+        if (_state.value is VoipCallState.Ended) return null
         if (iceServers == null) {
             end("no-turn", notifyPeer = notifyPeer)
             return null
@@ -192,6 +214,7 @@ class WebRtcCallSession(
         activeAdapter = adapter
         adapterJob = scope.launch {
             adapter.events.collect { event ->
+                if (activeAdapter !== adapter) return@collect
                 when (event) {
                     is AdapterEvent.LocalIceCandidate -> signaling.send(
                         frame(SignalingTypes.ICE_CANDIDATE) {
@@ -202,11 +225,12 @@ class WebRtcCallSession(
                         _peerRinging.value = false
                         _state.value = VoipCallState.InCall
                     }
+                    AdapterEvent.MicrophoneFailed -> microphoneFailed()
                     AdapterEvent.Failed -> end("connection-failed", notifyPeer = true)
                 }
             }
         }
-        return adapter
+        return adapter.takeIf { activeAdapter === it }
     }
 
     private fun onSignal(message: SignalingMessage) {
@@ -219,7 +243,8 @@ class WebRtcCallSession(
         // unstamped frame is an older build; everything else must be stamped
         // for THIS call — a stale end resent out of a dead socket's queue
         // used to kill the peer's next call as a phantom hang-up.
-        val frameCallId = message.payload?.get("callId")?.jsonPrimitive?.content
+        val frameCallId = message.callStamp()
+        if (message.payload?.containsKey("callId") == true && frameCallId == null) return
         if (message.type != SignalingTypes.CALL_OFFER &&
             message.type != SignalingTypes.ERROR &&
             frameCallId != null && frameCallId != callId
@@ -230,6 +255,8 @@ class WebRtcCallSession(
             SignalingTypes.CALL_OFFER -> {
                 if (_state.value != VoipCallState.Idle) return
                 val sdp = message.payload?.get("sdp")?.jsonPrimitive?.content ?: return
+                outgoing = false
+                technicalEnds = frameCallId != null && message.payload["technicalEnds"] == JsonPrimitive(true)
                 frameCallId?.let { callId = it }
                 _state.value = VoipCallState.Ringing(sdp)
             }
@@ -263,8 +290,13 @@ class WebRtcCallSession(
             }
             SignalingTypes.CALL_REJECT ->
                 if (_state.value != VoipCallState.Idle) end("rejected", notifyPeer = false)
-            SignalingTypes.CALL_END ->
-                if (_state.value != VoipCallState.Idle) end("peer-hangup", notifyPeer = false)
+            SignalingTypes.CALL_END -> {
+                if (_state.value == VoipCallState.Idle || _state.value is VoipCallState.Ended) return
+                val technical = message.payload?.get("reason") == JsonPrimitive(MICROPHONE_FAILED)
+                if (technical && frameCallId != callId) return
+                val retry = technical && outgoing && _state.value == VoipCallState.Connecting
+                end(if (retry) MICROPHONE_FAILED else "peer-hangup", notifyPeer = false)
+            }
             SignalingTypes.ERROR -> {
                 val code = message.payload?.get("code")?.jsonPrimitive?.content ?: "error"
                 // Version skew: an older worker answers a frame type it does
@@ -277,6 +309,7 @@ class WebRtcCallSession(
     }
 
     private fun end(reason: String, notifyPeer: Boolean) {
+        if (_state.value is VoipCallState.Ended) return
         if (notifyPeer) {
             signaling.send(frame(SignalingTypes.CALL_END))
         }

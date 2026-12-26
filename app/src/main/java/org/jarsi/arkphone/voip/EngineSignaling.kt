@@ -46,6 +46,7 @@ interface VoipMediaSession {
     fun answer()
     fun reject()
     fun hangUp()
+    fun microphoneFailed()
     fun setMicEnabled(enabled: Boolean)
     /** Callee side: tells the caller this phone's ring surfaces are up. */
     fun notifyRinging()
@@ -66,6 +67,7 @@ fun interface VoipMediaSessionFactory {
         remoteCandidates: List<String>,
         sinceSeq: Long,
         callId: String?,
+        technicalEnds: Boolean,
         scope: CoroutineScope,
     ): VoipMediaSession
 }

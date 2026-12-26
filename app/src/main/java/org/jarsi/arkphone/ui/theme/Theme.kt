@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.jarsi.arkphone.ui.components.LocalSearchEngine
+import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.telecom.CallRouter
 import org.jarsi.arkphone.telecom.CallRoutes
 import kotlin.math.roundToInt
@@ -96,13 +98,20 @@ internal val LocalCallRoutes = compositionLocalOf<CallRoutes?> { null }
 
 /** Restart the cold route flow even after a pause without a stop, so the mic grant is read again. */
 @Composable
-internal fun ArkPhoneTheme(callRouter: CallRouter, content: @Composable () -> Unit) {
+internal fun ArkPhoneTheme(
+    callRouter: CallRouter,
+    settingsCache: SettingsCache? = null,
+    content: @Composable () -> Unit,
+) {
     val initial = remember(callRouter) { callRouter.currentRoutes }
     val routes by callRouter.routes.collectAsStateWithLifecycle(
         initialValue = initial,
         minActiveState = Lifecycle.State.RESUMED,
     )
-    CompositionLocalProvider(LocalCallRoutes provides routes) { ArkPhoneTheme(content) }
+    val engine = settingsCache?.loadedSettings?.collectAsStateWithLifecycle(initialValue = null)?.value?.searchEngine
+    CompositionLocalProvider(LocalCallRoutes provides routes, LocalSearchEngine provides engine) {
+        ArkPhoneTheme(content)
+    }
 }
 
 @Composable

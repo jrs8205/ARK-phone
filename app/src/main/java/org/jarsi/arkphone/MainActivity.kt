@@ -25,6 +25,7 @@ import org.jarsi.arkphone.data.MessagesRepository
 import org.jarsi.arkphone.messaging.SmsRole
 import org.jarsi.arkphone.telecom.BlockedCallNotifier
 import org.jarsi.arkphone.telecom.CallController
+import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.telecom.CallRouter
 import org.jarsi.arkphone.telecom.DefaultDialerManager
 import org.jarsi.arkphone.telecom.MissedCallNotifier
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var callController: CallController
     @Inject lateinit var callRouter: CallRouter
+    @Inject lateinit var settingsCache: SettingsCache
     @Inject lateinit var defaultDialerManager: DefaultDialerManager
     @Inject lateinit var missedCallNotifier: MissedCallNotifier
     @Inject lateinit var blockedCallNotifier: BlockedCallNotifier
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            ArkPhoneTheme(callRouter) {
+            ArkPhoneTheme(callRouter, settingsCache) {
                 var onboardingDismissed by rememberSaveable { mutableStateOf(false) }
                 val requestedNumber by dialRequest
                 val defaultDialer by isDefault

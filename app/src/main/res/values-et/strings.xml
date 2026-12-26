@@ -398,7 +398,9 @@
     <string name="settings_answer_on_speaker_title">Vasta valjuhääldiga</string>
     <string name="settings_answer_on_speaker_description">Kasuta vastamisel valjuhääldit, kui kõrvaklappe ega Bluetooth-seadet pole saadaval.</string>
     <string name="search_number_web">Otsi veebist</string>
-    <string name="search_number_question">Kas otsida veebist numbrit %1$s? Brauser või otsingurakendus saadab numbri oma otsinguteenusele.</string>
+    <string name="notification_channel_carrier_banner">Operaatorikõne teavitusriba</string>
+    <string name="settings_search_engine">Otsingumootor</string>
+    <string name="search_number_question">Kas otsida veebist numbrit %1$s? Brauser saadab numbri otsingumootorile %2$s.</string>
     <string name="clipboard_paste_number">Kleebi number</string>
     <string name="clipboard_dismiss">Peida lõikelaua soovitus</string>
     <string name="clipboard_no_number">Lõikelaual pole telefoninumbrit</string>

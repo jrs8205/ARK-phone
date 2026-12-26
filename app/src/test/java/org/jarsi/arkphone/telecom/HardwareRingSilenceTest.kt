@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import androidx.test.core.app.ApplicationProvider
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.voip.VoipCallState
+import org.jarsi.arkphone.voip.VoipForegroundService
 import org.jarsi.arkphone.voip.telecom.CallControllerVoipCallUi
 import org.jarsi.arkphone.voip.telecom.VoipCallActions
 import org.jarsi.arkphone.voip.telecom.VoipCallDirection
@@ -185,6 +186,47 @@ class HardwareRingSilenceTest {
         assertEquals(CallNotifications.CHANNEL_INCOMING_SILENCED, channel())
     }
 
+    @Test fun restoredServiceWithNoLiveRequestStopsAndNeverPostsAnOngoingCall() {
+        val fg = Robolectric.buildService(VoipForegroundService::class.java).create().get()
+        assertEquals(android.app.Service.START_NOT_STICKY, fg.onStartCommand(null, 0, 3))
+        assertTrue(shadowOf(fg).isStoppedBySelf)
+        assertEquals(null, shadowOf(fg).lastForegroundNotification)
+    }
+
+    @Test fun lockedAnswerPromotesInTheSameServiceDeliveryWithNoSecondStart() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        val results = mutableListOf<Boolean>()
+        lateinit var handle: VoipCallHandle
+        handle = VoipCallHandle("live", "123", "Caller", VoipCallDirection.INCOMING,
+            object : VoipCallActions {
+                override fun answer() {
+                    ui.silenceRinging(handle)
+                    ui.startCallService(handle, true, results::add)
+                }
+                override fun reject() = Unit
+                override fun hangUp() = Unit
+            }, Clock { 1234L })
+        ui.added(handle)
+        val fg = Robolectric.buildService(VoipForegroundService::class.java).create().get()
+        fg.ui = ui
+        ui.startCallService(handle, false, results::add)
+        val start = shadowOf(context).nextStartedService
+        fg.onStartCommand(start, 0, 1)
+        val ring = shadowOf(fg).lastForegroundNotification
+        assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL, fg.foregroundServiceType)
+        val answer = shadowOf(ring.actions.last().actionIntent).savedIntent
+        fg.onStartCommand(answer, 0, 2)
+        assertEquals(listOf(true, true), results)
+        assertEquals(null, shadowOf(context).nextStartedService)
+        assertTrue(fg.foregroundServiceType and android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0)
+        val active = shadowOf(fg).lastForegroundNotification
+        assertEquals(Notification.CallStyle::class.java.name, active.extras.getString(Notification.EXTRA_TEMPLATE))
+        assertEquals(CallNotifications.ACTION_HANG_UP, shadowOf(active.actions.single().actionIntent).savedIntent.action)
+        ui.stopCallService()
+        ui.removed(handle.id)
+    }
+
     @Test fun answerUnregistersImmediatelyWhileMediaIsStillConnecting() {
         val baseline = receivers().size
         val call = incoming()
@@ -295,7 +337,7 @@ class HardwareRingSilenceTest {
         controller.onCallAdded(carrier)
         controller.onCallAdded(old)
         val info = controller.calls.value.last()
-        val stale = notices.buildIncomingCall(info, broadcast = true).actions.toList() +
+        val stale = notices.buildIncomingCall(info, direct = true).actions.toList() +
             notices.buildOngoingCall(info.copy(status = CallStatus.ACTIVE)).actions.single()
         controller.onCallRemoved(old.id)
         controller.onCallAdded(next)
@@ -333,6 +375,7 @@ class HardwareRingSilenceTest {
         shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         fun current() = notifications.getNotification(CallNotifications.NOTIFICATION_ID)
         for (ark in listOf(false, true)) {
+            notices.callScreenVisible(true)
             val info = CallInfo("ring-$ark", "123", null, CallStatus.RINGING, null, viaArkCall = ark)
             keyguard.setKeyguardLocked(ark)
             notices.showIncomingCall(info)

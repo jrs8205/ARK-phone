@@ -1,10 +1,11 @@
 package org.jarsi.arkphone.voip
 
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.Flow
 
 sealed interface AdapterEvent {
     data class LocalIceCandidate(val candidateJson: String) : AdapterEvent
     data object Connected : AdapterEvent
+    data object MicrophoneFailed : AdapterEvent
     data object Failed : AdapterEvent
 }
 
@@ -16,7 +17,7 @@ data class StatsSnapshot(
 
 /** Boundary around libwebrtc so call choreography is unit-testable. */
 interface PeerConnectionAdapter {
-    val events: SharedFlow<AdapterEvent>
+    val events: Flow<AdapterEvent>
     suspend fun createOfferSdp(): String
     suspend fun createAnswerSdp(remoteOfferSdp: String): String
     suspend fun acceptAnswer(remoteAnswerSdp: String)

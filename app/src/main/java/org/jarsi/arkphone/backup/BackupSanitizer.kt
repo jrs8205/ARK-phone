@@ -3,6 +3,7 @@ package org.jarsi.arkphone.backup
 import org.jarsi.arkphone.backup.BackupPreference.Type
 import org.jarsi.arkphone.data.MessageTemplate
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.CallType
 import org.jarsi.arkphone.data.model.Settings
@@ -33,6 +34,7 @@ object BackupSanitizer {
      */
     private val KNOWN: Map<String, Type> = mapOf(
         "announce_caller" to Type.BOOLEAN,
+        "search_engine" to Type.STRING,
         "announce_mode" to Type.STRING,
         "announce_interval_seconds" to Type.INT,
         "announce_whatsapp" to Type.BOOLEAN,
@@ -116,6 +118,7 @@ object BackupSanitizer {
             else -> Unit
         }
         return when (key) {
+            "search_engine" -> preference.takeIf { SearchEngine.entries.any { it.name == value } }
             "announce_mode" -> preference.takeIf { AnnounceMode.entries.any { it.name == value } }
             "blocked_call_action" -> preference.takeIf { BlockedCallAction.entries.any { it.name == value } }
             "announce_interval_seconds" -> preference.clampInt(

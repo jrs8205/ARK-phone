@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.Settings
 import org.junit.Assert.assertEquals
@@ -70,6 +71,21 @@ class DataStoreSettingsRepositoryTest {
         val repository = DataStoreSettingsRepository(createDataStore())
         repository.addBlockedNumber(" +358445552841 ")
         assertEquals(setOf("+358445552841"), repository.settings.first().blockedNumbers)
+    }
+
+    @Test fun searchEngineDefaultsToGoogleAndPersistsDuckDuckGo() = runTest {
+        val store = createDataStore()
+        val repository = DataStoreSettingsRepository(store)
+        assertEquals(SearchEngine.GOOGLE, repository.settings.first().searchEngine)
+        repository.setSearchEngine(SearchEngine.DUCKDUCKGO)
+        assertEquals(SearchEngine.DUCKDUCKGO, DataStoreSettingsRepository(store).settings.first().searchEngine)
+    }
+
+    @Test fun unknownSearchEngineFallsBackToGoogle() = runTest {
+        val store = createDataStore()
+        val repository = DataStoreSettingsRepository(store)
+        store.edit { it[stringPreferencesKey("search_engine")] = "unknown" }
+        assertEquals(SearchEngine.GOOGLE, repository.settings.first().searchEngine)
     }
 
     @Test

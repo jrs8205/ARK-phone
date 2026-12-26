@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.data.model.SimAccount
 import org.jarsi.arkphone.telecom.SpeechStatus
@@ -111,6 +112,7 @@ fun SettingsScreen(
                 }
             }
         },
+        onSearchEngineChanged = viewModel::onSearchEngineChanged,
         onAnnounceModeChanged = viewModel::onAnnounceModeChanged,
         onAnnounceIntervalChanged = viewModel::onAnnounceIntervalChanged,
         onAnnounceWhatsAppChanged = viewModel::onAnnounceWhatsAppChanged,
@@ -162,6 +164,7 @@ internal fun callSettingsIntent(defaultVoiceSubscriptionId: Int): Intent =
 @Composable
 fun SettingsContent(
     settings: Settings,
+    onSearchEngineChanged: (SearchEngine) -> Unit,
     onAnnounceModeChanged: (AnnounceMode) -> Unit,
     onAnnounceIntervalChanged: (Int) -> Unit,
     onOpenSimInfo: () -> Unit,
@@ -340,6 +343,24 @@ fun SettingsContent(
                 }
                 // The toggleable row is the single accessible target.
                 Switch(checked = settings.answerOnSpeaker, onCheckedChange = null)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                text = stringResource(R.string.settings_search_engine),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            SearchEngine.entries.forEach { engine ->
+                AnnounceModeRow(
+                    title = engine.label,
+                    description = null,
+                    selected = settings.searchEngine == engine,
+                    onSelect = {
+                        haptics.click()
+                        onSearchEngineChanged(engine)
+                    },
+                )
             }
             // One SIM means there is nothing to choose between.
             if (simAccounts.size > 1) {

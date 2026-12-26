@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.data.model.SimAccount
 import org.jarsi.arkphone.telecom.SpeechStatus
@@ -36,6 +37,7 @@ class SettingsContentTest {
         hasNotificationAccess: Boolean = true,
         simAccounts: List<SimAccount> = emptyList(),
         speechStatus: SpeechStatus = SpeechStatus.READY,
+        onSearchChanged: (SearchEngine) -> Unit = {},
         onModeChanged: (AnnounceMode) -> Unit = {},
         onIntervalChanged: (Int) -> Unit = {},
         onSpeakerChanged: (Boolean) -> Unit = {},
@@ -55,6 +57,7 @@ class SettingsContentTest {
                 hasNotificationAccess = hasNotificationAccess,
                 simAccounts = simAccounts,
                 speechStatus = speechStatus,
+                onSearchEngineChanged = onSearchChanged,
                 onAnnounceModeChanged = onModeChanged,
                 onAnnounceIntervalChanged = onIntervalChanged,
                 onAnswerOnSpeakerChanged = onSpeakerChanged,
@@ -69,6 +72,15 @@ class SettingsContentTest {
                 onBack = onBack,
             )
         }
+    }
+
+    @Test fun choosingDuckDuckGoReportsTheEngine() {
+        val changes = mutableListOf<SearchEngine>()
+        setContent(onSearchChanged = { changes += it })
+        composeRule.onNodeWithText("Search engine").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Google").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("DuckDuckGo").performScrollTo().performClick()
+        assertEquals(listOf(SearchEngine.DUCKDUCKGO), changes)
     }
 
     private val twoSims = listOf(

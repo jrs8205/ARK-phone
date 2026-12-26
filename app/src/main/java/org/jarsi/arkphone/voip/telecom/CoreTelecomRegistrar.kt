@@ -52,7 +52,8 @@ class CoreTelecomRegistrar @Inject constructor(
 
     override fun add(
         handle: VoipCallHandle,
-        onSystemAnswer: () -> Unit,
+        onReady: () -> Unit,
+        onSystemAnswer: suspend () -> Boolean,
         onSystemDisconnect: () -> Unit,
         onRoutes: (SpeakerRoutes) -> Unit,
         onFailed: () -> Unit,
@@ -94,13 +95,23 @@ class CoreTelecomRegistrar @Inject constructor(
                 Log.i(TAG, "ARK addCall begins id=${handle.id}")
                 callsManager.addCall(
                     callAttributes = attributes,
-                    onAnswer = { onSystemAnswer() },
+                    onAnswer = {
+                        // Core-Telecom reports an unsuccessful transaction to
+                        // Telecom if the answer callback cannot complete.
+                        // 1.0.1 rethrows after replying false. Cancellation
+                        // terminates the callback without crashing its parent.
+                        if (!onSystemAnswer()) {
+                            throw kotlinx.coroutines.CancellationException("ARK microphone unavailable")
+                        }
+                    },
                     onDisconnect = { onSystemDisconnect() },
                     onSetActive = { },
                     onSetInactive = { },
                 ) {
                     if (currentId != handle.id) return@addCall
                     controlScope = this
+                    onReady()
+                    if (currentId != handle.id) return@addCall
                     endpointJob = scope.launch {
                         var current: Int? = null
                         fun report() {

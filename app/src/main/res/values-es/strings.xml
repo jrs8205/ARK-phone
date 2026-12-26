@@ -408,7 +408,9 @@
     <string name="settings_answer_on_speaker_title">Contestar con altavoz</string>
     <string name="settings_answer_on_speaker_description">Usar el altavoz al contestar si no hay auriculares ni dispositivos Bluetooth disponibles.</string>
     <string name="search_number_web">Buscar en Internet</string>
-    <string name="search_number_question">¿Buscar %1$s en Internet? El navegador o la aplicación de búsqueda enviará este número a su buscador.</string>
+    <string name="notification_channel_carrier_banner">Aviso de llamadas del operador</string>
+    <string name="settings_search_engine">Motor de búsqueda</string>
+    <string name="search_number_question">¿Buscar %1$s en Internet? El navegador enviará este número a %2$s.</string>
     <string name="clipboard_paste_number">Pegar número</string>
     <string name="clipboard_dismiss">Ocultar sugerencia del portapapeles</string>
     <string name="clipboard_no_number">No hay ningún número de teléfono en el portapapeles</string>

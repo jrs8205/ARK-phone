@@ -408,7 +408,9 @@
     <string name="settings_answer_on_speaker_title">Répondre en haut-parleur</string>
     <string name="settings_answer_on_speaker_description">Utiliser le haut-parleur si aucun casque ni appareil Bluetooth n’est disponible.</string>
     <string name="search_number_web">Rechercher sur le Web</string>
-    <string name="search_number_question">Rechercher %1$s sur le Web ? Votre navigateur ou application de recherche enverra ce numéro à son moteur de recherche.</string>
+    <string name="notification_channel_carrier_banner">Bannière des appels de l’opérateur</string>
+    <string name="settings_search_engine">Moteur de recherche</string>
+    <string name="search_number_question">Rechercher %1$s sur le Web ? Votre navigateur enverra ce numéro à %2$s.</string>
     <string name="clipboard_paste_number">Coller le numéro</string>
     <string name="clipboard_dismiss">Masquer la suggestion du presse-papiers</string>
     <string name="clipboard_no_number">Aucun numéro de téléphone dans le presse-papiers</string>

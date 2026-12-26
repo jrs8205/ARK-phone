@@ -403,7 +403,9 @@
     <string name="settings_answer_on_speaker_title">Answer on speaker</string>
     <string name="settings_answer_on_speaker_description">Use the speaker when answering if no headset or Bluetooth device is available.</string>
     <string name="search_number_web">Search the web</string>
-    <string name="search_number_question">Search the web for %1$s? Your browser or search app will send this number to its search provider.</string>
+    <string name="notification_channel_carrier_banner">Carrier call banner</string>
+    <string name="settings_search_engine">Search engine</string>
+    <string name="search_number_question">Search the web for %1$s? Your browser will send this number to %2$s.</string>
     <string name="clipboard_paste_number">Paste number</string>
     <string name="clipboard_dismiss">Dismiss clipboard suggestion</string>
     <string name="clipboard_no_number">No phone number on the clipboard</string>

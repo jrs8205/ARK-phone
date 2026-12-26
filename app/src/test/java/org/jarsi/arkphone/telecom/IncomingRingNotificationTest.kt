@@ -59,12 +59,43 @@ class IncomingRingNotificationTest {
         notices.clear()
     }
 
+    @Test fun lockedArkAnswerTargetsTheServiceAndTelecomCanRecogniseTheCall() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        keyguard.setKeyguardLocked(true)
+        notices.showIncomingCall(call.copy(viaArkCall = true))
+        val answer = current().actions.last().actionIntent
+        assertTrue(answer.isService)
+        assertEquals(org.jarsi.arkphone.voip.VoipForegroundService::class.java.name,
+            shadowOf(answer).savedIntent.component!!.className)
+        assertEquals(Notification.CallStyle::class.java.name, current().extras.getString(Notification.EXTRA_TEMPLATE))
+        notices.clear()
+    }
+
+    @Test fun hiddenCallsRegainOneSilentBannerOnUnlock() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        for (ark in listOf(false, true)) {
+            keyguard.setKeyguardLocked(true)
+            notices.showIncomingCall(call.copy(viaArkCall = ark))
+            keyguard.setKeyguardLocked(false)
+            context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertDisplay(NotificationManager.IMPORTANCE_HIGH, true)
+            assertTrue(current().actions.last().actionIntent.isActivity)
+            assertEquals(0, current().flags and Notification.FLAG_ONLY_ALERT_ONCE)
+            assertEquals(2, current().actions.size)
+            notices.clear()
+        }
+        assertEquals(2, output.ready.size)
+    }
+
     @Test fun lockedArkRingHasAHigherSilentChannelAndKeepsItsPathThroughUnlock() {
         shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         keyguard.setKeyguardLocked(true)
         notices.showIncomingCall(call.copy(viaArkCall = true))
-        val before = current().channelId
         assertDisplay(NotificationManager.IMPORTANCE_HIGH, true)
+        notices.callScreenVisible(true)
+        val before = current().channelId
+        assertDisplay(NotificationManager.IMPORTANCE_DEFAULT, false)
         assertFalse(current().actions.last().actionIntent.isActivity)
         manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         keyguard.setKeyguardLocked(false)
@@ -78,6 +109,65 @@ class IncomingRingNotificationTest {
         assertEquals(listOf("vibrate", "start 0"), output.events)
         notices.callEnded(call.id, emptyList())
         assertTrue("release 0" in output.events)
+    }
+
+    @Test fun homeAndReturnDoNotRestartTheRingOrReviveASilencedBanner() {
+        for (ark in listOf(false, true)) {
+            val info = call.copy(viaArkCall = ark)
+            notices.callScreenVisible(true)
+            notices.showIncomingCall(info)
+            notices.callScreenVisible(false)
+            assertDisplay(NotificationManager.IMPORTANCE_HIGH, true)
+            notices.callScreenVisible(true)
+            assertDisplay(NotificationManager.IMPORTANCE_DEFAULT, false)
+            assertTrue(current().flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            notices.silenceRinging(info)
+            notices.callScreenVisible(false)
+            shadowOf(Looper.getMainLooper()).idleFor(3, java.util.concurrent.TimeUnit.SECONDS)
+            assertNull(current().fullScreenIntent)
+            assertEquals(CallNotifications.CHANNEL_INCOMING_SILENCED, current().channelId)
+            notices.clear()
+        }
+        assertEquals(2, output.ready.size)
+    }
+
+    @Test fun rapidUnlockRechecksOnceAndOnlyForTheSameHiddenRing() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        keyguard.setKeyguardLocked(true)
+        notices.showIncomingCall(call.copy(viaArkCall = true))
+        val main = shadowOf(Looper.getMainLooper())
+        keyguard.setKeyguardLocked(false)
+        context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        main.idle()
+        val initial = current()
+        assertNotNull(initial.fullScreenIntent)
+        main.idleFor(2200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        val retry = current()
+        assertNotSame(initial, retry)
+        assertNotNull(retry.fullScreenIntent)
+        main.idleFor(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertSame(retry, current())
+        assertEquals(1, output.ready.size)
+        notices.clear()
+    }
+
+    @Test fun dndAndCallWaitingNeverGetASecondAlertOnUnlock() {
+        for (dnd in listOf(false, true)) {
+            if (dnd) manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            else audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            keyguard.setKeyguardLocked(true)
+            notices.showIncomingCall(call)
+            val channel = current().channelId
+            keyguard.setKeyguardLocked(false)
+            context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(channel, current().channelId)
+            assertNull(current().fullScreenIntent)
+            assertTrue(current().flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertTrue(output.events.isEmpty())
+            notices.clear()
+            audio.mode = AudioManager.MODE_NORMAL
+        }
     }
 
     @Test fun foregroundArkDoesNotBannerAndBackgroundVoiceOnlyStillCan() {

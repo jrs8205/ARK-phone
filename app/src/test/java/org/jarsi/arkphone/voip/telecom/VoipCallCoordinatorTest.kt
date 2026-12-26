@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,6 +50,10 @@ class VoipCallCoordinatorTest {
                 _state.value = VoipCallState.Ended("local-hangup")
             }
         }
+        override fun microphoneFailed() {
+            calls += "failed"
+            moveTo(VoipCallState.Ended("microphone-failed"))
+        }
         override fun setMicEnabled(enabled: Boolean) { micOn = enabled }
         override fun notifyRinging() { calls += "notifyRinging" }
         fun moveTo(next: VoipCallState) { _state.value = next }
@@ -58,7 +63,7 @@ class VoipCallCoordinatorTest {
         val added = mutableListOf<String>()
         val removed = mutableListOf<String>()
         val answered = mutableListOf<String>()
-        var lastAnswer: (() -> Unit)? = null
+        var lastAnswer: (suspend () -> Boolean)? = null
         var lastDisconnect: (() -> Unit)? = null
         var lastFailed: (() -> Unit)? = null
         lateinit var report: (org.jarsi.arkphone.telecom.SpeakerRoutes) -> Unit
@@ -66,9 +71,12 @@ class VoipCallCoordinatorTest {
         override fun requestAutomaticSpeaker(id: String) { automatic += id }
         /** Refuses inside add() itself, as Main.immediate lets addCall do. */
         var failInline = false
+        var holdRegistration = false
+        var registration: (() -> Unit)? = null
         override fun add(
             handle: VoipCallHandle,
-            onSystemAnswer: () -> Unit,
+            onReady: () -> Unit,
+            onSystemAnswer: suspend () -> Boolean,
             onSystemDisconnect: () -> Unit,
             onRoutes: (org.jarsi.arkphone.telecom.SpeakerRoutes) -> Unit,
             onFailed: () -> Unit,
@@ -79,7 +87,11 @@ class VoipCallCoordinatorTest {
             lastAnswer = onSystemAnswer
             lastDisconnect = onSystemDisconnect
             lastFailed = onFailed
-            if (failInline) onFailed()
+            when {
+                failInline -> onFailed()
+                holdRegistration -> registration = onReady
+                else -> onReady()
+            }
             return true
         }
         override fun answered(id: String) { answered += id }
@@ -109,12 +121,18 @@ class VoipCallCoordinatorTest {
         }
         override fun changed() { events += "changed" }
         override fun removed(id: String) { events += "removed" }
-        override fun showIncoming(handle: VoipCallHandle) { events += "showIncoming" }
         override fun showOngoing(handle: VoipCallHandle) { events += "showOngoing" }
         override fun silenceRinging(handle: VoipCallHandle) { events += "silenceRinging" }
         override fun clearNotification() { events += "clearNotification" }
         override fun openCallScreen() { events += "openCallScreen" }
-        override fun startCallService() { events += "startCallService" }
+        var denyService = false
+        var deferMicrophone = false
+        var pending: ((Boolean) -> Unit)? = null
+        override fun startCallService(handle: VoipCallHandle, microphone: Boolean, result: (Boolean) -> Unit) {
+            if (denyService) throw SecurityException("microphone")
+            events += if (microphone) "startCallService" else "showIncoming"
+            if (microphone && deferMicrophone) pending = result else result(true)
+        }
         override fun stopCallService() { events += "stopCallService" }
         var audioController: org.jarsi.arkphone.telecom.InCallAudioController? = null
         override fun attachAudioControls(
@@ -189,7 +207,7 @@ class VoipCallCoordinatorTest {
         carrierFeed: Flow<String?> = carrierRinging,
     ) = VoipCallCoordinator(
         reachCheck = { code, timeout -> reach.reach(code, timeout) },
-        sessionFactory = { _, _, _, _, callId, _ ->
+        sessionFactory = { _, _, _, _, callId, _, _ ->
             createdCallIds += callId
             session
         },
@@ -343,6 +361,8 @@ class VoipCallCoordinatorTest {
         session.moveTo(VoipCallState.Ended("peer-hangup"))
         runCurrent()
         telecom.releaseNow()
+        // The fake is reused. A real second call gets a fresh, live session.
+        session.moveTo(VoipCallState.Ringing("sdp"))
         coordinator.onIncoming(IncomingArkCall("ARK-BBBB-BBBB", "sdp"))
         runCurrent()
         assertEquals(2, ui.events.count { it == "showIncoming" })
@@ -788,15 +808,159 @@ class VoipCallCoordinatorTest {
         assertTrue(ui.events.contains("silenceRinging"))
     }
 
+    @Test fun postingCannotBeatTelecomWatchingForTheIncomingCallStyle() = runTest {
+        telecom.holdRegistration = true
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        assertFalse("showIncoming" in ui.events)
+        telecom.registration!!()
+        runCurrent()
+        assertEquals(1, ui.events.count { it == "showIncoming" })
+    }
+
+    @Test fun earlyOutgoingPromotionRefreshesCallStyleOnceTelecomIsWatching() = runTest {
+        telecom.holdRegistration = true
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.startCall(link) {}
+        runCurrent()
+        assertTrue("startCallService" in ui.events)
+        assertFalse("showOngoing" in ui.events)
+        telecom.registration!!()
+        runCurrent()
+        assertTrue("showOngoing" in ui.events)
+        assertEquals(1, ui.events.count { it == "startCallService" })
+    }
+
+    @Test fun aRecorderThatNeverStartsLeavesAMissedCallAfterTheMergeWindow() = runTest {
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        ui.lastHandle!!.answer()
+        session.microphoneFailed()
+        runCurrent()
+        assertTrue(missed.isEmpty())
+        advanceTimeBy(20_001)
+        runCurrent()
+        assertEquals(1, missed.size)
+    }
+
+    @Test fun refusedRingCannotAnnounceRingingOrOpenTheCallScreen() = runTest {
+        ui.denyService = true
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        assertEquals(listOf("failed"), session.calls)
+        assertFalse("openCallScreen" in ui.events)
+        assertTrue("removed" in ui.events)
+    }
+
+    @Test fun systemAnswerRefusalDoesNotSucceedOrActivate() = runTest {
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        ui.denyService = true
+        assertFalse(telecom.lastAnswer!!())
+        runCurrent()
+        assertEquals(listOf("notifyRinging", "failed"), session.calls)
+        assertTrue(telecom.answered.isEmpty())
+        assertTrue("removed" in ui.events)
+    }
+
+    @Test fun technicalEndHandsOffOnlyBeforeConnectionAndAfterTelecomRelease() = runTest {
+        for (connected in listOf(false, true)) {
+            var fallback = 0
+            session.moveTo(VoipCallState.Idle)
+            val coordinator = coordinator(backgroundScope, FakeReach(true))
+            telecom.holdRelease = true
+            coordinator.startCall(link) { fallback++ }
+            runCurrent()
+            if (connected) {
+                session.moveTo(VoipCallState.InCall)
+                runCurrent()
+            }
+            session.moveTo(VoipCallState.Ended("microphone-failed"))
+            runCurrent()
+            assertEquals(0, fallback)
+            telecom.releaseNow()
+            assertEquals(if (connected) 0 else 1, fallback)
+        }
+    }
+
+    @Test fun deniedPromotionDoesNotAnswerAndLeavesOneMissedCall() = runTest {
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        ui.deferMicrophone = true
+        ui.lastHandle!!.answer()
+        ui.lastHandle!!.answer()
+        assertTrue(telecom.answered.isEmpty())
+        assertEquals(listOf("notifyRinging"), session.calls)
+        assertEquals(1, ui.events.count { it == "startCallService" })
+        ui.pending!!(false)
+        runCurrent()
+        ui.pending!!(true)
+        advanceTimeBy(20_001)
+        runCurrent()
+        assertEquals(listOf("notifyRinging", "failed"), session.calls)
+        assertTrue(telecom.answered.isEmpty())
+        assertEquals(1, missed.size)
+    }
+
+    @Test fun systemAnswerWaitsForPromotionAndNeverEchoesItToTelecom() = runTest {
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        ui.deferMicrophone = true
+        val answer = launch { telecom.lastAnswer!!() }
+        runCurrent()
+        assertFalse(answer.isCompleted)
+        assertFalse("answer" in session.calls)
+        ui.pending!!(true)
+        runCurrent()
+        assertTrue(answer.isCompleted)
+        assertEquals(listOf("notifyRinging", "answer"), session.calls)
+        assertTrue(telecom.answered.isEmpty())
+    }
+
+    @Test fun noServiceCallbackTimesOutAndCannotReviveAnOutgoingCall() = runTest {
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        ui.deferMicrophone = true
+        var fallback = 0
+        coordinator.startCall(link) { fallback++ }
+        runCurrent()
+        assertTrue(session.calls.isEmpty())
+        advanceTimeBy(4_000)
+        runCurrent()
+        ui.pending!!(true)
+        assertEquals(1, fallback)
+        assertFalse("placeCall" in session.calls)
+    }
+
+    @Test fun outgoingServiceRefusalFallsBackBeforeMediaOrReach() = runTest {
+        ui.denyService = true
+        var fallback = 0
+        val coordinator = coordinator(backgroundScope, FakeReach(reachable = true))
+        coordinator.startCall(link) { fallback++ }
+        runCurrent()
+        assertEquals(1, fallback)
+        assertFalse("placeCall" in session.calls)
+        assertTrue("removed" in ui.events)
+    }
+
     @Test
     fun theForegroundServiceCoversIceNegotiation() = runTest {
         val coordinator = coordinator(backgroundScope, FakeReach(reachable = true))
         coordinator.onIncoming(IncomingArkCall("ARK-BBBB-BBBB", "v=0"))
         runCurrent()
         assertFalse(ui.events.contains("startCallService"))
+        ui.lastHandle!!.answer()
+        assertTrue(ui.events.contains("startCallService"))
         session.moveTo(VoipCallState.Connecting)
         runCurrent()
-        assertTrue(ui.events.contains("startCallService"))
+        session.moveTo(VoipCallState.InCall)
+        runCurrent()
+        assertEquals(1, ui.events.count { it == "startCallService" })
     }
 
     @Test

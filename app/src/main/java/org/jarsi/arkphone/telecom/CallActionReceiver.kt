@@ -19,7 +19,7 @@ class CallActionReceiver : BroadcastReceiver() {
             CallNotifications.ACTION_ANSWER -> {
                 val id = intent.getStringExtra(CallNotifications.EXTRA_CALL_ID) ?: return
                 val call = callController.calls.value.firstOrNull { it.id == id } ?: return
-                if (!call.viaArkCall || context.canAnswerArkCall()) callController.answer(id)
+                if (!call.viaArkCall) callController.answer(id)
             }
             CallNotifications.ACTION_HANG_UP -> {
                 val id = intent.getStringExtra(CallNotifications.EXTRA_CALL_ID) ?: return

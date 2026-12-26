@@ -8,48 +8,60 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import dagger.hilt.android.AndroidEntryPoint
-import org.jarsi.arkphone.telecom.CallController
 import org.jarsi.arkphone.telecom.CallNotifications
-import org.jarsi.arkphone.telecom.isOffHook
+import org.jarsi.arkphone.voip.telecom.CallControllerVoipCallUi
 import javax.inject.Inject
 
-/** Keeps the mic and the WebRTC connection alive while an ARK call is active. */
+/** Owns the phoneCall notification from the first ring. Adds microphone only for media. */
 @AndroidEntryPoint
 class VoipForegroundService : Service() {
 
-    @Inject lateinit var callNotifications: CallNotifications
-
-    @Inject lateinit var callController: CallController
+    @Inject lateinit var ui: CallControllerVoipCallUi
+    private var inCommunication = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val info = callController.calls.value.firstOrNull { it.viaArkCall && it.status.isOffHook }
-        val notification = callNotifications.buildOngoingCall(info)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            startForeground(
-                CallNotifications.NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(CallNotifications.NOTIFICATION_ID, notification)
+        val id = intent?.getStringExtra(CallNotifications.EXTRA_CALL_ID)
+        val keep = ui.serviceCommand(id, intent?.action) { microphone, notification ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                if (microphone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                startForeground(CallNotifications.NOTIFICATION_ID, notification, types)
+            } else {
+                startForeground(CallNotifications.NOTIFICATION_ID, notification)
+            }
+            if (microphone) {
+                getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_COMMUNICATION
+                inCommunication = true
+            }
+            android.util.Log.i("ArkPhone", "ARK service promoted microphone=$microphone")
         }
-        // Telecom owns routing for a registered call, but the communication
-        // mode is what makes the earpiece and the mic behave like a call.
-        getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_COMMUNICATION
+        if (!keep) stopSelfResult(startId)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        getSystemService(AudioManager::class.java).mode = AudioManager.MODE_NORMAL
+        if (inCommunication) runCatching {
+            getSystemService(AudioManager::class.java).mode = AudioManager.MODE_NORMAL
+        }
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, VoipForegroundService::class.java))
+        const val RING = "org.jarsi.arkphone.action.RING"
+        const val MEDIA = "org.jarsi.arkphone.action.MEDIA"
+
+        fun start(context: Context, id: String, microphone: Boolean) {
+            // Already visible or delegated by Telecom. Use an ordinary service
+            // start followed immediately by promotion. A stale delivery can
+            // safely stop without a startForegroundService deadline.
+            val intent = Intent(context, VoipForegroundService::class.java)
+                .setAction(if (microphone) MEDIA else RING)
+                .putExtra(CallNotifications.EXTRA_CALL_ID, id)
+            checkNotNull(context.startService(intent))
         }
 
         fun stop(context: Context) {

@@ -1,5 +1,9 @@
 package org.jarsi.arkphone.data.model
 
+enum class SearchEngine(val label: String) {
+    GOOGLE("Google"), DUCKDUCKGO("DuckDuckGo"),
+}
+
 enum class AnnounceMode { OFF, WITH_RINGTONE, VOICE_ONLY }
 
 /**
@@ -34,6 +38,7 @@ data class Settings(
     val blockedCallAction: BlockedCallAction = BlockedCallAction.REJECT,
     /** Master switch for ARK internet calls; links survive it being off. */
     val arkInternetCallsEnabled: Boolean = true,
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
 ) {
     companion object {
         const val MIN_ANNOUNCE_INTERVAL_SECONDS = 4

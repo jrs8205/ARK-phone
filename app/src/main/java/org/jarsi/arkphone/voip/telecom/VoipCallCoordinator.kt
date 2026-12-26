@@ -1,7 +1,7 @@
 package org.jarsi.arkphone.voip.telecom
 
-import org.jarsi.arkphone.telecom.SpeakerRoutes
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -13,11 +13,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jarsi.arkphone.telecom.DisconnectError
 import org.jarsi.arkphone.telecom.InCallAudioController
+import org.jarsi.arkphone.telecom.SpeakerRoutes
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.util.sameCaller
 import org.jarsi.arkphone.voip.ArkCallAdmission
 import org.jarsi.arkphone.voip.ArkLink
 import org.jarsi.arkphone.voip.IncomingArkCall
+import org.jarsi.arkphone.voip.MICROPHONE_FAILED
 import org.jarsi.arkphone.voip.VoipCallGateway
 import org.jarsi.arkphone.voip.VoipCallState
 import org.jarsi.arkphone.voip.VoipMediaSession
@@ -137,6 +139,10 @@ class VoipCallCoordinator(
         var timeoutJob: Job? = null,
         var answered: Boolean = false,
         var answeredByUser: Boolean = false,
+        val registered: CompletableDeferred<Unit> = CompletableDeferred(),
+        var answering: CompletableDeferred<Boolean>? = null,
+        var serviceTimer: Job? = null,
+        var microphoneReady: Boolean = false,
         /** Set when the platform withdrew the call; ring() checks it. */
         var telecomFailed: Boolean = false,
         var ringbackJob: Job? = null,
@@ -156,20 +162,64 @@ class VoipCallCoordinator(
     private inner class SessionActions(private val session: VoipMediaSession) : VoipCallActions {
         var call: ActiveCall? = null
         override fun answer() {
-            call?.let { current ->
-                if (active !== current || current.answeredByUser || !hasMicPermission()) return
-                Log.i(TAG, "ARK user answer id=${current.handle.id}")
-                current.answeredByUser = true
-                telecom.answered(current.handle.id)
-                // The insistent ringtone must die with the answer, not wait
-                // for the media to connect — an ICE failure used to leave it
-                // looping over a call the user had already picked up.
-                ui.silenceRinging(current.handle)
-            }
-            session.answer()
+            call?.let { beginAnswer(it, system = false) }
         }
         override fun reject() = session.reject()
         override fun hangUp() = session.hangUp()
+    }
+
+    private fun beginAnswer(call: ActiveCall, system: Boolean): CompletableDeferred<Boolean> {
+        if (active !== call || call.direction != VoipCallDirection.INCOMING ||
+            call.session.state.value is VoipCallState.Ended
+        ) return CompletableDeferred(false)
+        call.answering?.let { return it }
+        val answer = CompletableDeferred<Boolean>()
+        call.answering = answer
+        if (!hasMicPermission()) {
+            call.session.microphoneFailed()
+            answer.complete(false)
+            return answer
+        }
+        // A system answer can race registration and the first service delivery.
+        // An answer supersedes any still-pending ring, never the reverse.
+        ui.silenceRinging(call.handle)
+        requestService(call, microphone = true) { ready ->
+            if (ready) {
+                call.answeredByUser = true
+                if (!system) telecom.answered(call.handle.id)
+                call.session.answer()
+            }
+            answer.complete(ready)
+        }
+        return answer
+    }
+
+    private fun requestService(call: ActiveCall, microphone: Boolean, complete: (Boolean) -> Unit) {
+        call.serviceTimer?.cancel()
+        var delivered = false
+        fun result(ok: Boolean) {
+            if (delivered || active !== call || call.session.state.value is VoipCallState.Ended) return
+            if (!microphone && call.answering != null) return
+            delivered = true
+            call.serviceTimer?.cancel()
+            val ready = ok && (!microphone || hasMicPermission())
+            if (microphone) call.microphoneReady = ready
+            if (!ready) call.session.microphoneFailed()
+            complete(ready)
+        }
+        // Bound both a swallowed start and a lost delivery below Telecom's 5 s callback limit.
+        call.serviceTimer = scope.launch {
+            delay(3_000)
+            Log.w(TAG, "ARK service delivery timed out microphone=$microphone")
+            result(false)
+        }
+        try {
+            ui.startCallService(call.handle, microphone, ::result)
+        } catch (e: RuntimeException) {
+            if (delivered) throw e
+            Log.w(TAG, "ARK service request refused", e)
+            result(false)
+        }
     }
 
     /** Each call gets a child scope so a dead session cannot keep collecting. */
@@ -184,16 +234,14 @@ class VoipCallCoordinator(
             Log.i(TAG, "ARK startCall refused: restore in progress")
             return false
         }
-        // Without the mic there is no usable internet call to offer; WebRTC
-        // would open a silent track and Android 14+ kills the mic-typed
-        // foreground service outright.
+        // Without microphone permission there is no usable internet call to offer.
         if (!canStartCall()) {
             Log.i(TAG, "ARK startCall refused: no mic permission")
             return false
         }
         val id = java.util.UUID.randomUUID().toString()
         val sessionScope = newSessionScope()
-        val session = sessionFactory.create(link.code, null, emptyList(), -1L, null, sessionScope)
+        val session = sessionFactory.create(link.code, null, emptyList(), -1L, null, false, sessionScope)
         val actions = SessionActions(session)
         val handle = VoipCallHandle(
             id = id,
@@ -226,6 +274,14 @@ class VoipCallCoordinator(
         attachAudio(call)
         ui.openCallScreen()
         observe(call)
+        requestService(call, microphone = true) { ready ->
+            if (ready) dial(call, link)
+        }
+        return true
+    }
+
+    private fun dial(call: ActiveCall, link: ArkLink) {
+        val session = call.session
         // The TURN fetch runs alongside the reach check: the callee's wake
         // window after a reach reply is short, and an offer that waited for
         // its own TURN round trip arrived at a phone already back asleep
@@ -243,7 +299,6 @@ class VoipCallCoordinator(
             session.placeCall()
             armConnectTimeout(call)
         }
-        return true
     }
 
     /**
@@ -268,8 +323,7 @@ class VoipCallCoordinator(
                 Log.i(TAG, "ARK onIncoming dropped: internet calls disabled")
                 return@launch
             }
-            // Without the mic, answering would start a mic-typed foreground
-            // service Android 14+ kills with a SecurityException.
+            // Preserve admission policy. Recheck at answer and after promotion.
             if (!hasMicPermission()) {
                 Log.i(TAG, "ARK onIncoming dropped: no mic permission")
                 return@launch
@@ -309,6 +363,7 @@ class VoipCallCoordinator(
             call.iceCandidates,
             call.sinceSeq,
             call.callId,
+            call.technicalEnds,
             sessionScope,
         )
         val actions = SessionActions(session)
@@ -345,16 +400,25 @@ class VoipCallCoordinator(
         }
         ui.added(handle)
         attachAudio(activeCall)
-        ui.showIncoming(handle)
-        // Only now is this phone truly ringing; the caller's ringback starts
-        // on this frame, so it must never precede the surfaces.
-        session.notifyRinging()
-        // Same surface as a ringing carrier call: the notification alone is
-        // easy to miss, so the call screen opens with it (field feedback).
-        ui.openCallScreen()
-        Log.i(TAG, "ARK incoming ringing id=$id")
         observe(activeCall)
         armConnectTimeout(activeCall, VOIP_INCOMING_RING_TIMEOUT_MS)
+        scope.launch {
+            // Telecom starts watching for CallStyle when registration completes.
+            // Posting before that point can miss the five-second delegation window.
+            val registered = withTimeoutOrNull(5_000) { activeCall.registered.await() }
+            if (active !== activeCall || activeCall.answering != null) return@launch
+            if (registered == null) {
+                session.microphoneFailed()
+                return@launch
+            }
+            requestService(activeCall, microphone = false) { ready ->
+                if (ready) {
+                    session.notifyRinging()
+                    ui.openCallScreen()
+                    Log.i(TAG, "ARK incoming ringing id=$id")
+                }
+            }
+        }
     }
 
     private fun attachAudio(call: ActiveCall) {
@@ -384,12 +448,14 @@ class VoipCallCoordinator(
 
     private fun addToTelecom(call: ActiveCall): Boolean = telecom.add(
         call.handle,
-        onSystemAnswer = answer@{
-            if (active !== call || call.answeredByUser || !hasMicPermission()) return@answer
-            call.answeredByUser = true
-            ui.silenceRinging(call.handle)
-            call.session.answer()
+        onReady = {
+            // An outgoing call asks for mic access while still visible. If it
+            // beat registration, refresh CallStyle once Telecom can see it.
+            if (active === call && call.registered.complete(Unit) &&
+                call.direction == VoipCallDirection.OUTGOING && call.microphoneReady
+            ) ui.showOngoing(call.handle)
         },
+        onSystemAnswer = { beginAnswer(call, system = true).await() },
         onSystemDisconnect = { call.session.hangUp() },
         onRoutes = routes@{ snapshot ->
             if (active !== call) return@routes
@@ -433,20 +499,17 @@ class VoipCallCoordinator(
         }
         call.stateJob = scope.launch {
             call.session.state.collect { state ->
+                if (state == VoipCallState.InCall && !call.microphoneReady) {
+                    call.session.microphoneFailed()
+                    return@collect
+                }
                 call.handle.onState(state)
                 if (state == VoipCallState.InCall) telecom.setActive(call.handle.id)
                 ui.changed()
                 when (state) {
-                    VoipCallState.Connecting ->
-                        // The mic track exists from here on, so the foreground
-                        // service must cover ICE negotiation too — a phone
-                        // locked mid-negotiation used to lose the mic before
-                        // the call ever connected.
-                        ui.startCallService()
                     VoipCallState.InCall -> {
                         call.answered = true
                         call.timeoutJob?.cancel()
-                        ui.startCallService()
                         ui.showOngoing(call.handle)
                     }
                     is VoipCallState.Ended ->
@@ -513,6 +576,9 @@ class VoipCallCoordinator(
             return
         }
         active = null
+        call.registered.cancel()
+        call.answering?.complete(false)
+        call.serviceTimer?.cancel()
         call.timeoutJob?.cancel()
         call.stateJob?.cancel()
         // Cancel before the stop: a collect still running could restart the
@@ -522,8 +588,8 @@ class VoipCallCoordinator(
         call.sessionScope.cancel()
         telecom.remove(call.handle.id) { afterTelecomReleased?.invoke() }
         ui.detachAudioControls()
-        ui.clearNotification()
         ui.stopCallService()
+        ui.clearNotification()
         ui.removed(call.handle.id)
         if (!recordRow) return
         val ended = call.handle.state as? VoipCallState.Ended ?: return
@@ -532,7 +598,7 @@ class VoipCallCoordinator(
             direction = call.direction,
             endReason = ended.reason,
             endedAtMillis = clock.nowMillis(),
-            answeredByUser = call.answeredByUser,
+            answeredByUser = call.answeredByUser && ended.reason != MICROPHONE_FAILED,
         )
         val neverConnected = call.handle.connectTimeMillis == 0L
         if (call.direction == VoipCallDirection.INCOMING && neverConnected &&

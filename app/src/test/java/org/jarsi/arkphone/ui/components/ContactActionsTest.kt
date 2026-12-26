@@ -9,6 +9,7 @@ import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.Intents.Insert
 import androidx.test.core.app.ApplicationProvider
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.ContactAppAction
 import org.jarsi.arkphone.util.isContactNumber
 import org.junit.Assert.*
@@ -86,11 +87,61 @@ class ContactActionsTest {
         assertEquals(context.getString(R.string.action_unavailable), ShadowToast.getTextOfLatestToast())
     }
 
-    @Test fun missingSearchHandlerHasNoBrowserUrlFallback() {
+    @Test fun bothSearchUrlsUseOneEncodedNumberAndTheResolvedPackage() {
+        val number = "+358 (40) 123-4567"
+        for ((engine, base) in listOf(SearchEngine.GOOGLE to "https://www.google.com/search",
+            SearchEngine.DUCKDUCKGO to "https://duckduckgo.com/")) {
+            val intent = webSearchIntent(number, engine, "org.example.browser")
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals("org.example.browser", intent.`package`)
+            assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertEquals("$base?q=%2B358%20(40)%20123-4567", intent.dataString)
+            assertEquals(number, intent.data!!.getQueryParameter("q"))
+        }
+    }
+
+    @Test fun aGenericBrowserWinsOverAHandlerForTheSearchDomain() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val pm = context.packageManager
+        val probe = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://browser.invalid/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        fun handler(pkg: String) = android.content.pm.ResolveInfo().apply {
+            isDefault = true
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = pkg
+                name = "$pkg.Open"
+                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg }
+            }
+        }
+        val shadow = org.robolectric.Shadows.shadowOf(pm)
+        shadow.addResolveInfoForIntent(probe, handler("org.example.browser"))
+        shadow.addResolveInfoForIntent(webSearchIntent("123", SearchEngine.GOOGLE, null), handler("org.search"))
+        assertEquals("org.example.browser", pm.defaultBrowser())
+        shadow.setResolveInfosForIntent(probe, listOf(handler("android")))
+        assertNull(pm.defaultBrowser())
+    }
+
+    @Test fun eachTranslationNamesTheEngineAndTheNumber() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        for (locale in listOf("en", "fi", "sv", "fr", "it", "es", "de", "pl", "pt", "et", "ru")) {
+            val config = android.content.res.Configuration(context.resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(locale))
+            val local = context.createConfigurationContext(config)
+            for (engine in SearchEngine.entries) {
+                val text = local.getString(R.string.search_number_question, "+358 40", engine.label)
+                assertTrue(locale, text.contains("+358 40") && text.contains(engine.label))
+            }
+        }
+    }
+
+    @Test fun missingBrowserShowsTheExistingErrorOnce() {
         var attempts = 0
         val context = object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
             override fun startActivity(intent: Intent) {
-                assertEquals(Intent.ACTION_WEB_SEARCH, intent.action)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+                assertEquals("https://www.google.com/search?q=0401234567", intent.dataString)
+                assertNull(intent.`package`)
+                assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
                 attempts++
                 throw ActivityNotFoundException()
             }

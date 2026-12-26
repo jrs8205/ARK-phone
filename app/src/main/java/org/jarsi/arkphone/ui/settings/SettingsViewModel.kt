@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import org.jarsi.arkphone.data.SettingsRepository
 import org.jarsi.arkphone.data.SimAccountRepository
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.data.model.SimAccount
@@ -83,6 +84,10 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshNotificationAccess() {
         _hasNotificationAccess.value = notificationAccessChecker.hasAccess()
+    }
+
+    fun onSearchEngineChanged(engine: SearchEngine) {
+        viewModelScope.launch { settingsRepository.setSearchEngine(engine) }
     }
 
     fun onAnnounceModeChanged(mode: AnnounceMode) {

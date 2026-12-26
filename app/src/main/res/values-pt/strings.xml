@@ -408,7 +408,9 @@
     <string name="settings_answer_on_speaker_title">Atender no viva-voz</string>
     <string name="settings_answer_on_speaker_description">Usar o viva-voz ao atender se não houver fone de ouvido ou dispositivo Bluetooth disponível.</string>
     <string name="search_number_web">Pesquisar na web</string>
-    <string name="search_number_question">Pesquisar %1$s na web? O navegador ou aplicativo de pesquisa enviará o número ao serviço de busca que utiliza.</string>
+    <string name="notification_channel_carrier_banner">Banner de chamadas da operadora</string>
+    <string name="settings_search_engine">Mecanismo de pesquisa</string>
+    <string name="search_number_question">Pesquisar %1$s na web? O navegador enviará este número para %2$s.</string>
     <string name="clipboard_paste_number">Colar número</string>
     <string name="clipboard_dismiss">Ocultar sugestão da área de transferência</string>
     <string name="clipboard_no_number">Nenhum número de telefone na área de transferência</string>

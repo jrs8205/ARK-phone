@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.Settings
 import java.io.IOException
@@ -24,6 +25,7 @@ class DataStoreSettingsRepository @Inject constructor(
     private object Keys {
         /** Legacy v1.2 on/off switch; migrated to [ANNOUNCE_MODE] on read. */
         val ANNOUNCE_CALLER = booleanPreferencesKey("announce_caller")
+        val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val ANNOUNCE_MODE = stringPreferencesKey("announce_mode")
         val ANNOUNCE_INTERVAL = intPreferencesKey("announce_interval_seconds")
         val ANNOUNCE_WHATSAPP = booleanPreferencesKey("announce_whatsapp")
@@ -58,6 +60,8 @@ class DataStoreSettingsRepository @Inject constructor(
                 }
             Settings(
                 announceMode = mode,
+                searchEngine = SearchEngine.entries.firstOrNull { it.name == preferences[Keys.SEARCH_ENGINE] }
+                    ?: SearchEngine.GOOGLE,
                 announceIntervalSeconds = (
                     preferences[Keys.ANNOUNCE_INTERVAL]
                         ?: Settings.DEFAULT_ANNOUNCE_INTERVAL_SECONDS
@@ -95,6 +99,10 @@ class DataStoreSettingsRepository @Inject constructor(
                 arkInternetCallsEnabled = preferences[Keys.ARK_INTERNET_CALLS] ?: true,
             )
         }
+
+    override suspend fun setSearchEngine(engine: SearchEngine) {
+        dataStore.edit { it[Keys.SEARCH_ENGINE] = engine.name }
+    }
 
     override suspend fun setAnnounceMode(mode: AnnounceMode) {
         dataStore.edit { it[Keys.ANNOUNCE_MODE] = mode.name }

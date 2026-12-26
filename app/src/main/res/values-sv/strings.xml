@@ -398,7 +398,9 @@
     <string name="settings_answer_on_speaker_title">Svara med högtalare</string>
     <string name="settings_answer_on_speaker_description">Använd högtalaren vid svar om inget headset eller Bluetooth-enhet är tillgänglig.</string>
     <string name="search_number_web">Sök på webben</string>
-    <string name="search_number_question">Sök efter %1$s på webben? Din webbläsare eller sökapp skickar numret till sin söktjänst.</string>
+    <string name="notification_channel_carrier_banner">Banderoll för operatörssamtal</string>
+    <string name="settings_search_engine">Sökmotor</string>
+    <string name="search_number_question">Sök efter %1$s på webben? Din webbläsare skickar numret till %2$s.</string>
     <string name="clipboard_paste_number">Klistra in nummer</string>
     <string name="clipboard_dismiss">Dölj förslaget från urklipp</string>
     <string name="clipboard_no_number">Inget telefonnummer i urklipp</string>

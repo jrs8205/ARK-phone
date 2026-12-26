@@ -1,20 +1,14 @@
 package org.jarsi.arkphone.ui.recents
 
 import android.app.Application
-import android.app.SearchManager
 import android.content.Intent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertWidthIsAtLeast
-import org.jarsi.arkphone.data.model.Contact
-import org.jarsi.arkphone.util.SavedNumbers
-import org.junit.Assert.assertTrue
-import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -22,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,12 +30,19 @@ import org.jarsi.arkphone.data.WhatsAppCallEntity
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
+import org.jarsi.arkphone.data.model.Contact
+import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.SimAccount
+import org.jarsi.arkphone.ui.components.LocalSearchEngine
+import org.jarsi.arkphone.ui.components.WebSearchButton
+import org.jarsi.arkphone.util.SavedNumbers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
@@ -195,6 +198,21 @@ class RecentsScreenTest {
         assertNull(opened)
     }
 
+    @Test fun changingSettingsDuringConfirmationCannotChangeTheNamedRecipient() {
+        val engine = mutableStateOf(SearchEngine.DUCKDUCKGO)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalSearchEngine provides engine.value) {
+                WebSearchButton("+358 40")
+            }
+        }
+        composeRule.onNodeWithContentDescription("Search the web").performClick()
+        composeRule.onNodeWithText("DuckDuckGo", substring = true).assertIsDisplayed()
+        composeRule.runOnIdle { engine.value = SearchEngine.GOOGLE }
+        composeRule.onNodeWithText("Search the web").performClick()
+        val app = shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        assertEquals("https://duckduckgo.com/?q=%2B358%2040", app.nextStartedActivity.dataString)
+    }
+
     @Test fun confirmUsesOnlyTheDisplayedNumberAndCancelDoesNothing() {
         val number = "+358 40-123 4567"
         val app = shadowOf(ApplicationProvider.getApplicationContext<Application>())
@@ -202,14 +220,15 @@ class RecentsScreenTest {
         val button = composeRule.onNodeWithContentDescription("Search the web")
         button.performClick()
         composeRule.onNodeWithText(number, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Google", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").performClick()
         assertNull(app.nextStartedActivity)
         button.performClick()
         composeRule.onNodeWithText("Search the web").performClick()
         val intent = app.nextStartedActivity
-        assertEquals(Intent.ACTION_WEB_SEARCH, intent.action)
-        assertEquals(number, intent.getStringExtra(SearchManager.QUERY))
-        assertNull(intent.data)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(number, intent.data!!.getQueryParameter("q"))
+        assertEquals("https://www.google.com/search?q=%2B358%2040-123%204567", intent.dataString)
     }
 
     @Test fun allSavedNumbersAndPrivateOrNamelessRowsAreExcluded() {

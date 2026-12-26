@@ -408,7 +408,9 @@
     <string name="settings_answer_on_speaker_title">Rispondi in vivavoce</string>
     <string name="settings_answer_on_speaker_description">Usa il vivavoce se non sono disponibili cuffie o dispositivi Bluetooth.</string>
     <string name="search_number_web">Cerca sul web</string>
-    <string name="search_number_question">Cercare %1$s sul web? Il browser o l’app di ricerca invierà il numero al proprio motore di ricerca.</string>
+    <string name="notification_channel_carrier_banner">Banner delle chiamate dell’operatore</string>
+    <string name="settings_search_engine">Motore di ricerca</string>
+    <string name="search_number_question">Cercare %1$s sul web? Il browser invierà questo numero a %2$s.</string>
     <string name="clipboard_paste_number">Incolla numero</string>
     <string name="clipboard_dismiss">Nascondi suggerimento degli appunti</string>
     <string name="clipboard_no_number">Nessun numero di telefono negli appunti</string>

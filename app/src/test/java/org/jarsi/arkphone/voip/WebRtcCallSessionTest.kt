@@ -74,6 +74,7 @@ class WebRtcCallSessionTest {
         initialOfferSdp: String? = null,
         initialRemoteCandidates: List<String> = emptyList(),
         initialCallId: String? = null,
+        technicalEnds: Boolean = false,
     ) {
         val signaling = FakeSignaling()
         val factory = FakeFactory()
@@ -91,6 +92,7 @@ class WebRtcCallSessionTest {
             initialOfferSdp = initialOfferSdp,
             initialRemoteCandidates = initialRemoteCandidates,
             initialCallId = initialCallId,
+            technicalEnds = technicalEnds,
         )
 
         fun serverSends(message: SignalingMessage) {
@@ -262,6 +264,66 @@ class WebRtcCallSessionTest {
         h.serverSends(SignalingMessage(type = SignalingTypes.CALL_END, from = "phone-10pro"))
         runCurrent()
         assertEquals(VoipCallState.Ended("peer-hangup"), h.session.state.value)
+    }
+
+    @Test fun recordingFailureBelongsToThisAdapterAndSendsOneStampedTechnicalEnd() = runTest {
+        val h = Harness(backgroundScope, "offer", initialCallId = "x", technicalEnds = true)
+        h.session.answer()
+        runCurrent()
+        val adapter = h.factory.created.single()
+        adapter.events.tryEmit(AdapterEvent.MicrophoneFailed)
+        runCurrent()
+        assertEquals(VoipCallState.Ended("microphone-failed"), h.session.state.value)
+        assertTrue(adapter.closed)
+        adapter.events.tryEmit(AdapterEvent.Connected)
+        h.session.microphoneFailed()
+        runCurrent()
+        val end = h.sentOfType(SignalingTypes.CALL_END).single()
+        assertEquals("x", end.payload!!["callId"]!!.jsonPrimitive.content)
+        assertEquals("microphone-failed", end.payload["reason"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun terminalRecorderFailureDoesNotLeakIntoTheNextCall() = runTest {
+        val h = Harness(backgroundScope)
+        h.session.placeCall()
+        runCurrent()
+        val old = h.factory.created.single()
+        h.session.hangUp()
+        h.session.reset()
+        h.session.placeCall()
+        runCurrent()
+        old.events.tryEmit(AdapterEvent.MicrophoneFailed)
+        runCurrent()
+        assertEquals(VoipCallState.Connecting, h.session.state.value)
+        assertFalse(h.factory.created.last().closed)
+    }
+
+    @Test fun oldCallerKeepsItsTimeoutInsteadOfReceivingADeliberateHangup() = runTest {
+        val h = Harness(backgroundScope, "offer", initialCallId = "x")
+        h.session.microphoneFailed()
+        runCurrent()
+        assertTrue(h.sentOfType(SignalingTypes.CALL_END).isEmpty())
+        assertEquals(VoipCallState.Ended("microphone-failed"), h.session.state.value)
+    }
+
+    @Test fun onlyThisPeersStampedTechnicalEndTriggersAnImmediateFallback() = runTest {
+        val h = Harness(backgroundScope)
+        h.session.placeCall()
+        runCurrent()
+        val id = h.sentOfType(SignalingTypes.CALL_OFFER).single().payload!!["callId"]!!.jsonPrimitive.content
+        fun fail(peer: String, stamp: String) = h.serverSends(SignalingMessage(
+            type = SignalingTypes.CALL_END, from = peer,
+            payload = buildJsonObject { put("callId", stamp); put("reason", "microphone-failed") },
+        ))
+        h.serverSends(SignalingMessage(type = SignalingTypes.CALL_END, from = "phone-10pro",
+            payload = buildJsonObject { put("reason", "microphone-failed") }))
+        fail("other", id)
+        fail("phone-10pro", "old")
+        runCurrent()
+        assertEquals(VoipCallState.Connecting, h.session.state.value)
+        fail("phone-10pro", id)
+        runCurrent()
+        assertEquals(VoipCallState.Ended("microphone-failed"), h.session.state.value)
     }
 
     @Test

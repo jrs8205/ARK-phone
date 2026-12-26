@@ -235,6 +235,16 @@ class BackupStoreTest {
         )
     }
 
+    @Test fun searchEngineSurvivesBackupAndRestore() = runTest {
+        val data = InMemoryPreferencesDataStore()
+        val key = stringPreferencesKey("search_engine")
+        data.edit { it[key] = "DUCKDUCKGO" }
+        val snapshot = store(data).snapshot()
+        data.edit { it[key] = "GOOGLE" }
+        store(data).restore(snapshot)
+        assertEquals("DUCKDUCKGO", data.data.first()[key])
+    }
+
     @Test
     fun restoreRunsTheFileThroughTheSanitizer() = runTest {
         val dataStore = createDataStore()
@@ -243,6 +253,7 @@ class BackupStoreTest {
             appVersion = "1.28",
             preferences = listOf(
                 BackupPreference("announce_mode", BackupPreference.Type.STRING, "EVIL"),
+                BackupPreference("search_engine", BackupPreference.Type.STRING, "https://other.invalid"),
                 BackupPreference("announce_caller", BackupPreference.Type.BOOLEAN, true),
             ),
             arkLinks = listOf(BackupArkLink("1", "+1", "not-a-code", "Mallory", "pk", 5L)),
@@ -253,6 +264,7 @@ class BackupStoreTest {
 
         val prefs = dataStore.data.first()
         assertNull(prefs[stringPreferencesKey("announce_mode")])
+        assertNull(prefs[stringPreferencesKey("search_engine")])
         assertEquals(true, prefs[booleanPreferencesKey("announce_caller")])
         assertEquals(emptyList<ArkLinkEntity>(), db.arkLinkDao().links().first())
     }

@@ -418,7 +418,9 @@
     <string name="settings_answer_on_speaker_title">Ответ по громкой связи</string>
     <string name="settings_answer_on_speaker_description">Включать громкую связь при ответе, если нет доступной гарнитуры или устройства Bluetooth.</string>
     <string name="search_number_web">Искать в интернете</string>
-    <string name="search_number_question">Искать %1$s в интернете? Браузер или поисковое приложение отправит номер своей поисковой системе.</string>
+    <string name="notification_channel_carrier_banner">Баннер звонков через оператора</string>
+    <string name="settings_search_engine">Поисковая система</string>
+    <string name="search_number_question">Искать %1$s в интернете? Браузер отправит номер в поисковую систему %2$s.</string>
     <string name="clipboard_paste_number">Вставить номер</string>
     <string name="clipboard_dismiss">Скрыть подсказку из буфера обмена</string>
     <string name="clipboard_no_number">В буфере обмена нет номера телефона</string>

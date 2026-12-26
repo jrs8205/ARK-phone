@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import org.jarsi.arkphone.MainActivity
 import org.jarsi.arkphone.messaging.MessagingNavigator
+import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.telecom.CallRouter
 import org.jarsi.arkphone.telecom.WhatsAppCallLauncher
 import org.jarsi.arkphone.ui.theme.ArkPhoneTheme
@@ -36,6 +37,7 @@ class CallDetailActivity : ComponentActivity() {
     }
 
     @Inject lateinit var callRouter: CallRouter
+    @Inject lateinit var settingsCache: SettingsCache
 
     @Inject lateinit var whatsAppCallLauncher: WhatsAppCallLauncher
 
@@ -58,7 +60,7 @@ class CallDetailActivity : ComponentActivity() {
         }
         if (number.isBlank()) viewModel.setNameKey(name)
         setContent {
-            ArkPhoneTheme(callRouter) {
+            ArkPhoneTheme(callRouter, settingsCache) {
                 CallDetailScreen(
                     viewModel = viewModel,
                     onBack = ::finish,

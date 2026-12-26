@@ -1,8 +1,10 @@
 package org.jarsi.arkphone.voip.telecom
 
-import org.jarsi.arkphone.telecom.SpeakerRoutes
+import android.app.Notification
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.telecom.AudioControllerOwner
@@ -12,18 +14,14 @@ import org.jarsi.arkphone.telecom.CallStatus
 import org.jarsi.arkphone.telecom.CallerAnnouncer
 import org.jarsi.arkphone.telecom.RingSilencer
 import org.jarsi.arkphone.telecom.RingingScreenOff
+import org.jarsi.arkphone.telecom.SpeakerRoutes
 import org.jarsi.arkphone.telecom.isOffHook
 import org.jarsi.arkphone.ui.incall.InCallActivity
+import org.jarsi.arkphone.voip.CallServiceGate
 import org.jarsi.arkphone.voip.VoipForegroundService
-import javax.inject.Inject
-import javax.inject.Singleton
 
-/**
- * Routes an ARK call through exactly the surfaces a carrier call uses: the
- * same CallController, the same notification and the same InCallActivity.
- * Unlike a carrier call, the ARK notification carries a full-screen intent —
- * a background-woken process has no other way to light a locked screen.
- */
+/** ARK and carrier calls share the controller, notification ID and call screen.
+ *  The ARK service owns its CallStyle row throughout ringing and conversation. */
 @Singleton
 class CallControllerVoipCallUi @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -54,16 +52,13 @@ class CallControllerVoipCallUi @Inject constructor(
         callController.onCallRemoved(id)
     }
 
-    override fun showIncoming(handle: VoipCallHandle) {
-        val info = callController.calls.value.firstOrNull { it.id == handle.id }
-        android.util.Log.i("ArkPhone", "ARK showIncoming id=${handle.id} found=${info != null}")
-        if (info?.status != CallStatus.RINGING) return
+    internal fun showIncoming(handle: VoipCallHandle, post: ((Notification) -> Unit)? = null) {
+        val info = callController.calls.value.first { it.id == handle.id && it.status == CallStatus.RINGING }
         screenOff.watch(info.id) {
             val ringing = callController.calls.value.firstOrNull { it.id == info.id && it.status == CallStatus.RINGING }
             if (ringing != null) ringSilencer.silenceRinging(ringing)
         }
         // Voice-only suppresses the ringtone on both alert paths.
-        callerAnnouncer.onRinging(info)
         callNotifications.showIncomingCall(
             info,
             silentRing = settingsCache.current.announceMode == AnnounceMode.VOICE_ONLY,
@@ -72,7 +67,9 @@ class CallControllerVoipCallUi @Inject constructor(
             // background launch — the heads-up banner is then the only
             // answer surface and must not be suppressed.
             arkBanner = !appInForeground(),
+            post = post,
         )
+        callerAnnouncer.onRinging(info)
     }
 
     private fun appInForeground(): Boolean {
@@ -106,9 +103,62 @@ class CallControllerVoipCallUi @Inject constructor(
         context.startActivity(InCallActivity.intent(context))
     }
 
-    override fun startCallService() = VoipForegroundService.start(context)
+    private val gate = CallServiceGate()
+    private var serviceHandle: VoipCallHandle? = null
+    private var directAnswer: (() -> Unit)? = null
 
-    override fun stopCallService() = VoipForegroundService.stop(context)
+    override fun startCallService(handle: VoipCallHandle, microphone: Boolean, result: (Boolean) -> Unit) {
+        serviceHandle = handle
+        gate.request(handle.id, microphone, {
+            val direct = directAnswer
+            if (microphone && direct != null) direct()
+            else try {
+                VoipForegroundService.start(context, handle.id, microphone)
+            } catch (e: RuntimeException) {
+                android.util.Log.w("ArkPhone", "ARK service launch refused microphone=$microphone", e)
+                throw e
+            }
+        }, result)
+    }
+
+    /** The system delivered the notification action to this very service.
+     * Upgrade here, without losing the sender's privilege to another start. */
+    internal fun serviceCommand(id: String?, action: String?, promote: (Boolean, Notification) -> Unit): Boolean {
+        val handle = serviceHandle ?: return false
+        if (id != handle.id) return gate.needed
+        fun deliver(microphone: Boolean) = gate.deliver(id, microphone) {
+            try {
+                if (microphone) {
+                    val info = callController.calls.value.first { it.id == id && it.viaArkCall }
+                    promote(true, callNotifications.buildOngoingCall(info.copy(status = CallStatus.DIALING)))
+                } else {
+                    showIncoming(handle) { promote(false, it) }
+                }
+            } catch (e: RuntimeException) {
+                android.util.Log.w("ArkPhone", "ARK promotion refused microphone=$microphone", e)
+                throw e
+            }
+        }
+        when (action) {
+            CallNotifications.ACTION_ANSWER -> {
+                directAnswer = { deliver(true) }
+                try {
+                    callController.answer(handle.id)
+                } finally {
+                    directAnswer = null
+                }
+            }
+            VoipForegroundService.RING -> deliver(false)
+            VoipForegroundService.MEDIA -> deliver(true)
+        }
+        return gate.needed
+    }
+
+    override fun stopCallService() {
+        gate.stop()
+        serviceHandle = null
+        VoipForegroundService.stop(context)
+    }
 
     // The carrier path's controller is set by ArkInCallService, which never
     // binds for a self-managed ARK call — without this the mute and speaker
