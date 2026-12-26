@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.jarsi.arkphone.testing.FakeVoipCallGateway
+import org.jarsi.arkphone.ui.incall.InCallActivity
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -32,6 +33,11 @@ class IncomingRingNotificationTest {
     private val call = CallInfo("one", "123", "Caller", CallStatus.RINGING, null)
     private fun current() = shadowOf(manager).getNotification(CallNotifications.NOTIFICATION_ID)
 
+    private fun assertOrdinaryCarrierPost(notification: Notification = current()) {
+        assertNotEquals(Notification.CallStyle::class.java.name, notification.extras.getString(Notification.EXTRA_TEMPLATE))
+        assertNull(notification.fullScreenIntent)
+    }
+
     @Before fun setup() {
         shadowOf(manager).setNotificationPolicyAccessGranted(true)
         manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -51,12 +57,63 @@ class IncomingRingNotificationTest {
         notices.showIncomingCall(call)
         output.complete(0)
         assertEquals(listOf("vibrate", "start 0"), output.events)
+        assertOrdinaryCarrierPost()
         assertDisplay(NotificationManager.IMPORTANCE_DEFAULT, false)
         assertEquals(2, current().actions.size)
         notices.silenceRinging(call)
         assertEquals(setOf("cancel", "release 0"), output.events.takeLast(2).toSet())
         assertEquals(CallNotifications.CHANNEL_INCOMING_SILENCED, current().channelId)
+        assertOrdinaryCarrierPost()
         notices.clear()
+    }
+
+    @Test fun carrierBannerUsesCallStyleWithTheOriginalActionsAndReturnsToAnOrdinaryRow() {
+        notices.callScreenVisible(true)
+        notices.showIncomingCall(call.copy(displayName = " "))
+        output.complete(0)
+        assertOrdinaryCarrierPost()
+        val original = current().actions.map { it.actionIntent }
+
+        notices.callScreenVisible(false)
+        val banner = current()
+        assertEquals(CallNotifications.CHANNEL_DISPLAY_CARRIER, banner.channelId)
+        assertDisplay(NotificationManager.IMPORTANCE_HIGH, true)
+        assertEquals(Notification.CallStyle::class.java.name, banner.extras.getString(Notification.EXTRA_TEMPLATE))
+        assertEquals(Notification.VISIBILITY_PUBLIC, banner.visibility)
+        assertEquals(banner.contentIntent, banner.fullScreenIntent)
+        assertEquals(original, banner.actions.map { it.actionIntent })
+        val (decline, answer) = banner.actions.map { it.actionIntent }
+        assertTrue(decline.isBroadcast)
+        assertTrue(answer.isActivity)
+        val intents = listOf(decline, answer).map { shadowOf(it).savedIntent }
+        assertEquals(listOf(CallNotifications.ACTION_DECLINE, CallNotifications.ACTION_ANSWER), intents.map { it.action })
+        assertEquals(listOf(CallActionReceiver::class.java.name, InCallActivity::class.java.name),
+            intents.map { it.component!!.className })
+        assertTrue(intents.all { it.getStringExtra(CallNotifications.EXTRA_CALL_ID) == call.id })
+        val person = banner.extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST,
+            android.app.Person::class.java)!!.single()
+        assertEquals(call.number, person.name.toString())
+        assertEquals("tel:123", person.uri)
+
+        notices.callScreenVisible(true)
+        assertOrdinaryCarrierPost()
+        assertEquals(CallNotifications.CHANNEL_DISPLAY, current().channelId)
+        assertTrue(current().flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(original, current().actions.map { it.actionIntent })
+        assertEquals(1, shadowOf(manager).size())
+        assertEquals(listOf("vibrate", "start 0"), output.events)
+        notices.showOngoingCall(call.copy(status = CallStatus.ACTIVE))
+        assertEquals(CallNotifications.CHANNEL_ONGOING, current().channelId)
+        assertOrdinaryCarrierPost()
+        notices.clear()
+    }
+
+    @Test fun carrierChannelAloneCannotSelectCallStyleWhenTheFullScreenIntentIsOmitted() {
+        val channel = CallNotifications.CHANNEL_DISPLAY_CARRIER
+        assertOrdinaryCarrierPost(notices.buildIncomingCall(call, channel = channel, quiet = true))
+        assertOrdinaryCarrierPost(notices.buildIncomingCall(call, channel = channel, update = true))
+        notices.callScreenVisible(true)
+        assertOrdinaryCarrierPost(notices.buildIncomingCall(call, channel = channel))
     }
 
     @Test fun lockedArkAnswerTargetsTheServiceAndTelecomCanRecogniseTheCall() {
@@ -80,6 +137,7 @@ class IncomingRingNotificationTest {
             context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
             shadowOf(Looper.getMainLooper()).idle()
             assertDisplay(NotificationManager.IMPORTANCE_HIGH, true)
+            assertEquals(Notification.CallStyle::class.java.name, current().extras.getString(Notification.EXTRA_TEMPLATE))
             assertTrue(current().actions.last().actionIntent.isActivity)
             assertEquals(0, current().flags and Notification.FLAG_ONLY_ALERT_ONCE)
             assertEquals(2, current().actions.size)
@@ -157,12 +215,13 @@ class IncomingRingNotificationTest {
             else audio.mode = AudioManager.MODE_IN_COMMUNICATION
             keyguard.setKeyguardLocked(true)
             notices.showIncomingCall(call)
+            assertOrdinaryCarrierPost()
             val channel = current().channelId
             keyguard.setKeyguardLocked(false)
             context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(channel, current().channelId)
-            assertNull(current().fullScreenIntent)
+            assertOrdinaryCarrierPost()
             assertTrue(current().flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
             assertTrue(output.events.isEmpty())
             notices.clear()

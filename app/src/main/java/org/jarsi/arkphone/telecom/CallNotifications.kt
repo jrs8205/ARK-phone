@@ -404,6 +404,10 @@ class CallNotifications internal constructor(
         // 2026-08-09 17:09 and 17:57).
         val high = channel == CHANNEL_DISPLAY_ARK || channel == CHANNEL_DISPLAY_CARRIER ||
             channel == CHANNEL_INCOMING_ARK || channel == CHANNEL_INCOMING_ARK_SILENT
+        val withFullScreenIntent = high && !quiet && !update && !screenVisible
+        // Carrier calls have no foreground service. Only the banner with
+        // its full-screen intent can use CallStyle, never the quiet return.
+        val carrierBanner = channel == CHANNEL_DISPLAY_CARRIER && withFullScreenIntent
         val display = channel == CHANNEL_DISPLAY || channel == CHANNEL_DISPLAY_ARK ||
             channel == CHANNEL_DISPLAY_CARRIER
         val decline = callAction(info.id, ACTION_DECLINE)
@@ -414,9 +418,9 @@ class CallNotifications internal constructor(
             .setContentTitle(caller.name)
             .setContentText(context.getString(R.string.notification_incoming_title))
             .apply {
-                if (info.viaArkCall) {
+                if (info.viaArkCall || carrierBanner) {
                     setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
-                    setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                    if (info.viaArkCall) setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 } else {
                     addAction(R.drawable.ic_notification_call, context.getString(R.string.incall_decline), decline)
                     addAction(R.drawable.ic_notification_call, context.getString(R.string.incall_answer), answer)
@@ -436,7 +440,7 @@ class CallNotifications internal constructor(
                     val actual = notificationManager.getNotificationChannel(channel)
                     if (actual != null && (actual.sound != null || actual.shouldVibrate())) setSilent(true)
                 }
-                if (high && !quiet && !update && !screenVisible) setFullScreenIntent(openCallScreen, true)
+                if (withFullScreenIntent) setFullScreenIntent(openCallScreen, true)
             }
             .build()
             .apply { if (!display && !quiet && !update) flags = flags or Notification.FLAG_INSISTENT }
