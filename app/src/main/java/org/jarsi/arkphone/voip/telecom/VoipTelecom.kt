@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip.telecom
 
+import org.jarsi.arkphone.telecom.SpeakerRoutes
 import org.jarsi.arkphone.telecom.InCallAudioController
 
 /**
@@ -17,6 +18,7 @@ interface VoipTelecom {
         handle: VoipCallHandle,
         onSystemAnswer: () -> Unit,
         onSystemDisconnect: () -> Unit,
+        onRoutes: (SpeakerRoutes) -> Unit,
         onFailed: () -> Unit,
     ): Boolean
 
@@ -27,6 +29,9 @@ interface VoipTelecom {
 
     /** Routes audio to the speaker or back to the earpiece via Telecom. */
     fun requestSpeaker(id: String, speakerOn: Boolean)
+
+    /** Never saved for replay, including when a route disappears. */
+    fun requestAutomaticSpeaker(id: String)
 
     /**
      * [onReleased] fires once the platform has actually let go of the call —
@@ -55,5 +60,6 @@ interface VoipCallUi {
     /** Mounts this call's mute/speaker handler behind the in-call buttons. */
     fun attachAudioControls(controller: InCallAudioController)
     fun detachAudioControls()
-    fun audioStateChanged(muted: Boolean, speakerOn: Boolean)
+    fun routesChanged(id: String, routes: SpeakerRoutes)
+    fun audioStateChanged(muted: Boolean, speakerOn: Boolean, earpiece: Boolean = !speakerOn)
 }

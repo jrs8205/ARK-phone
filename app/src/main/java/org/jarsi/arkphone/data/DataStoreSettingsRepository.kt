@@ -27,6 +27,7 @@ class DataStoreSettingsRepository @Inject constructor(
         val ANNOUNCE_MODE = stringPreferencesKey("announce_mode")
         val ANNOUNCE_INTERVAL = intPreferencesKey("announce_interval_seconds")
         val ANNOUNCE_WHATSAPP = booleanPreferencesKey("announce_whatsapp")
+        val ANSWER_ON_SPEAKER = booleanPreferencesKey("answer_on_speaker")
         val BLOCK_ALL = booleanPreferencesKey("block_all_callers")
         val BLOCK_HIDDEN = booleanPreferencesKey("block_hidden_numbers")
         val BLOCK_UNKNOWN = booleanPreferencesKey("block_unknown_callers")
@@ -65,6 +66,7 @@ class DataStoreSettingsRepository @Inject constructor(
                     Settings.MAX_ANNOUNCE_INTERVAL_SECONDS,
                 ),
                 announceWhatsApp = preferences[Keys.ANNOUNCE_WHATSAPP] ?: false,
+                answerOnSpeaker = preferences[Keys.ANSWER_ON_SPEAKER] ?: false,
                 blockAllCallers = preferences[Keys.BLOCK_ALL] ?: false,
                 blockHiddenNumbers = preferences[Keys.BLOCK_HIDDEN] ?: false,
                 blockUnknownCallers = preferences[Keys.BLOCK_UNKNOWN] ?: false,
@@ -117,6 +119,10 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun setAnnounceWhatsApp(enabled: Boolean) {
         dataStore.edit { it[Keys.ANNOUNCE_WHATSAPP] = enabled }
+    }
+
+    override suspend fun setAnswerOnSpeaker(enabled: Boolean) {
+        dataStore.edit { it[Keys.ANSWER_ON_SPEAKER] = enabled }
     }
 
     override suspend fun setBlockAllCallers(enabled: Boolean) {

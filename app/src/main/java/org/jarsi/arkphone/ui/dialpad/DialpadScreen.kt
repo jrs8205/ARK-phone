@@ -12,6 +12,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +53,7 @@ import kotlinx.coroutines.launch
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.MessageTemplate
 import org.jarsi.arkphone.ui.components.clickableListItem
+import org.jarsi.arkphone.ui.components.openContactEditor
 import org.jarsi.arkphone.ui.components.rememberHaptics
 
 @Composable
@@ -64,6 +67,10 @@ fun DialpadScreen(
     onRequestSmsPermission: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshContacts()
+        onPauseOrDispose { }
+    }
     val messaging = viewModel.messaging
     val templates = messaging?.templates?.collectAsStateWithLifecycle(initialValue = null)?.value
     val raw = viewModel.field.text.toString()
@@ -122,6 +129,7 @@ fun DialpadScreen(
         DialpadContent(
             uiState = uiState,
             field = viewModel.field,
+            clipboard = { ClipboardSuggestion(viewModel) },
             countryIso = viewModel.countryIso,
             onKey = viewModel::onKey,
             onDelete = viewModel::onDelete,
@@ -183,74 +191,97 @@ fun DialpadContent(
     targetReady: Boolean = true,
     templates: List<MessageTemplate> = emptyList(),
     onSms: (String, String?) -> Unit = { _, _ -> },
+    clipboard: @Composable () -> Unit = {},
 ) {
     val haptics = rememberHaptics()
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.Bottom,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LazyColumn(Modifier.weight(1f, fill = true)) {
-            items(uiState.suggestions, key = { it.id }) { contact ->
-                ListItem(
-                    modifier = Modifier.clickableListItem {
-                        contact.phoneNumber?.let(onSuggestion)
-                    },
-                    headlineContent = { Text(contact.displayName) },
-                    supportingContent = { contact.phoneNumber?.let { Text(it) } },
-                )
-            }
-            items(uiState.historySuggestions, key = { it.number }) { suggestion ->
-                ListItem(
-                    modifier = Modifier.clickableListItem { onSuggestion(suggestion.number) },
-                    leadingContent = { Icon(Icons.Filled.History, contentDescription = null) },
-                    headlineContent = { Text(suggestion.display) },
-                    supportingContent = {
-                        Text(stringResource(R.string.dialpad_history_suggestion))
-                    },
-                )
-            }
-        }
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 600.dp
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 16.dp),
+            verticalArrangement = Arrangement.Bottom,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DialpadNumberField(field, countryIso, Modifier.weight(1f))
-                val clearLabel = stringResource(R.string.dialpad_clear)
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClick = {
-                                haptics.click()
-                                onDelete()
-                            },
-                            onLongClickLabel = clearLabel,
-                            onLongClick = {
-                                haptics.longPress()
-                                onClear()
-                            },
-                        )
-                        .padding(12.dp),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = stringResource(R.string.dialpad_delete),
+            LazyColumn(Modifier.weight(1f, fill = true)) {
+                items(uiState.suggestions, key = { it.id }) { contact ->
+                    ListItem(
+                        modifier = Modifier.clickableListItem {
+                            contact.phoneNumber?.let(onSuggestion)
+                        },
+                        headlineContent = { Text(contact.displayName) },
+                        supportingContent = { contact.phoneNumber?.let { Text(it) } },
                     )
                 }
+                items(uiState.historySuggestions, key = { it.number }) { suggestion ->
+                    ListItem(
+                        modifier = Modifier.clickableListItem { onSuggestion(suggestion.number) },
+                        leadingContent = { Icon(Icons.Filled.History, contentDescription = null) },
+                        headlineContent = { Text(suggestion.display) },
+                        supportingContent = {
+                            Text(stringResource(R.string.dialpad_history_suggestion))
+                        },
+                    )
+                }
+                val saveNumber = uiState.saveNumber
+                if (saveNumber != null && field.text.toString() == saveNumber) {
+                    item(key = "save-contact") {
+                        val context = LocalContext.current
+                        ListItem(
+                            modifier = Modifier.clickableListItem {
+                                if (field.text.toString() == saveNumber) {
+                                    context.openContactEditor(saveNumber, null, null)
+                                }
+                            },
+                            leadingContent = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
+                            headlineContent = { Text(stringResource(R.string.add_to_contacts)) },
+                        )
+                    }
+                }
             }
-        }
-        DialpadGrid(onKey = onKey, onVoicemail = onVoicemail, onSpeedDial = onSpeedDial)
-        DialpadMessageRow(field, target, templates, onSms, targetReady) {
-            haptics.confirm()
-            onCall()
+            if (field.text.isEmpty()) clipboard()
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 24.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DialpadNumberField(field, countryIso, Modifier.weight(1f))
+                    val clearLabel = stringResource(R.string.dialpad_clear)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .combinedClickable(
+                                onClick = {
+                                    haptics.click()
+                                    onDelete()
+                                },
+                                onLongClickLabel = clearLabel,
+                                onLongClick = {
+                                    haptics.longPress()
+                                    onClear()
+                                },
+                            )
+                            .padding(12.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Backspace,
+                            contentDescription = stringResource(R.string.dialpad_delete),
+                        )
+                    }
+                }
+            }
+            DialpadGrid(
+                compact = compact, alignWithActions = compact,
+                onKey = onKey, onVoicemail = onVoicemail, onSpeedDial = onSpeedDial,
+            )
+            DialpadMessageRow(field, target, templates, onSms, targetReady) {
+                haptics.confirm()
+                onCall()
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ interface SettingsRepository {
     suspend fun setBlockedCallAction(action: BlockedCallAction)
     suspend fun setAnnounceIntervalSeconds(seconds: Int)
     suspend fun setAnnounceWhatsApp(enabled: Boolean)
+    suspend fun setAnswerOnSpeaker(enabled: Boolean)
 
     suspend fun setBlockAllCallers(enabled: Boolean)
 

@@ -300,7 +300,7 @@
     <string name="ark_calls_mic_permission_button">Zezwól na mikrofon</string>
     <string name="ark_calls_notifications_permission">Bez uprawnienia do powiadomień przychodzące połączenie internetowe w ogóle nie zadzwoni.</string>
     <string name="ark_calls_notifications_permission_button">Zezwól na powiadomienia</string>
-    <string name="ark_calls_fsi_permission">Aby dzwonić na zablokowanym ekranie, ARK-telefon potrzebuje uprawnienia do powiadomień pełnoekranowych.</string>
+    <string name="ark_calls_fsi_permission">Zezwól na powiadomienia pełnoekranowe, aby połączenia przychodzące ARK automatycznie pojawiały się na ekranie blokady.</string>
     <string name="ark_calls_fsi_permission_button">Otwórz ustawienia</string>
     <string name="ark_call_end_rejected">Połączenie odrzucone</string>
     <string name="ark_call_end_connection_lost">Utracono połączenie internetowe rozmowy</string>
@@ -415,4 +415,11 @@
     <string name="template_chat">Otwórz czat</string>
     <string name="dialpad_sms_role">Aby napisać wiadomość, ustaw ARK Phone jako domyślną aplikację do SMS-ów.</string>
     <string name="dialpad_sms_failed">Nie udało się otworzyć rozmowy.</string>
+    <string name="settings_answer_on_speaker_title">Odbieraj w trybie głośnomówiącym</string>
+    <string name="settings_answer_on_speaker_description">Używaj głośnika przy odbieraniu, gdy słuchawki ani urządzenia Bluetooth nie są dostępne.</string>
+    <string name="search_number_web">Szukaj w sieci</string>
+    <string name="search_number_question">Wyszukać %1$s w sieci? Przeglądarka lub aplikacja do wyszukiwania wyśle ten numer do swojej wyszukiwarki.</string>
+    <string name="clipboard_paste_number">Wklej numer</string>
+    <string name="clipboard_dismiss">Ukryj sugestię ze schowka</string>
+    <string name="clipboard_no_number">Brak numeru telefonu w schowku</string>
 </resources>

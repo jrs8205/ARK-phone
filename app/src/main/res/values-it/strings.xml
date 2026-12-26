@@ -292,7 +292,7 @@
     <string name="ark_calls_mic_permission_button">Consenti microfono</string>
     <string name="ark_calls_notifications_permission">Senza l\'autorizzazione alle notifiche, una chiamata via internet in arrivo non può squillare.</string>
     <string name="ark_calls_notifications_permission_button">Consenti notifiche</string>
-    <string name="ark_calls_fsi_permission">Per squillare a schermo bloccato, ARK-telefono ha bisogno dell\'autorizzazione alle notifiche a schermo intero.</string>
+    <string name="ark_calls_fsi_permission">Consenti le notifiche a schermo intero per mostrare automaticamente le chiamate ARK in arrivo sulla schermata di blocco.</string>
     <string name="ark_calls_fsi_permission_button">Apri impostazioni</string>
     <string name="ark_call_end_rejected">Chiamata rifiutata</string>
     <string name="ark_call_end_connection_lost">Connessione della chiamata via internet persa</string>
@@ -405,4 +405,11 @@
     <string name="template_chat">Apri chat</string>
     <string name="dialpad_sms_role">Imposta ARK Phone come app SMS predefinita per scrivere un messaggio.</string>
     <string name="dialpad_sms_failed">Impossibile aprire la conversazione.</string>
+    <string name="settings_answer_on_speaker_title">Rispondi in vivavoce</string>
+    <string name="settings_answer_on_speaker_description">Usa il vivavoce se non sono disponibili cuffie o dispositivi Bluetooth.</string>
+    <string name="search_number_web">Cerca sul web</string>
+    <string name="search_number_question">Cercare %1$s sul web? Il browser o l’app di ricerca invierà il numero al proprio motore di ricerca.</string>
+    <string name="clipboard_paste_number">Incolla numero</string>
+    <string name="clipboard_dismiss">Nascondi suggerimento degli appunti</string>
+    <string name="clipboard_no_number">Nessun numero di telefono negli appunti</string>
 </resources>

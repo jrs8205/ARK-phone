@@ -6,6 +6,11 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import org.jarsi.arkphone.ui.components.WebSearchButton
+import org.jarsi.arkphone.util.SavedNumbers
+import org.jarsi.arkphone.util.isContactNumber
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -116,6 +122,8 @@ fun RecentsContent(
     onWhatsAppCall: (CallLogEntry) -> Unit = {},
     contactResults: List<Contact> = emptyList(),
     contactsLoading: Boolean = false,
+    savedNumbers: SavedNumbers? = null,
+    savedNumbersPending: Boolean = false,
     onOpenContact: (Long) -> Unit = {},
 ) {
     val searching = uiState.query.isNotBlank()
@@ -178,6 +186,9 @@ fun RecentsContent(
                 items(calls, key = { it.entry.id }) { grouped ->
                     RecentsRow(
                         grouped = grouped,
+                        showSearch = !contactsLoading && !savedNumbersPending &&
+                            isContactNumber(grouped.entry.number) &&
+                            savedNumbers?.contains(grouped.entry.number) != true,
                         simAccounts = uiState.simAccounts,
                         onCall = onCall,
                         onOpenDetails = onOpenDetails,
@@ -203,6 +214,7 @@ private fun SearchHeading(@StringRes label: Int) {
 @Composable
 private fun RecentsRow(
     grouped: GroupedCallLogEntry,
+    showSearch: Boolean,
     simAccounts: List<SimAccount>,
     onCall: (String) -> Unit,
     onOpenDetails: (String) -> Unit,
@@ -212,6 +224,7 @@ private fun RecentsRow(
     RowCard(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         RecentsRowItem(
             grouped,
+            showSearch,
             simAccounts,
             onCall,
             onOpenDetails,
@@ -224,6 +237,7 @@ private fun RecentsRow(
 @Composable
 private fun RecentsRowItem(
     grouped: GroupedCallLogEntry,
+    showSearch: Boolean,
     simAccounts: List<SimAccount>,
     onCall: (String) -> Unit,
     onOpenDetails: (String) -> Unit,
@@ -252,54 +266,12 @@ private fun RecentsRowItem(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val copiedText = stringResource(R.string.number_copied)
-    ListItem(
-        colors = transparentListItemColors(),
-        modifier = Modifier.clickableListItem(
-            onClick = {
-                when {
-                    entry.number.isNotBlank() -> onOpenDetails(entry.number)
-                    entry.source == CallSource.WHATSAPP && entry.displayName != null ->
-                        onOpenNameDetails(entry.displayName)
-                    else -> Unit
-                }
-            },
-            onLongClick = {
-                if (entry.number.isNotBlank()) {
-                    clipboard.setText(AnnotatedString(entry.number))
-                    Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
-                }
-            },
-        ),
-        headlineContent = {
-            val name = entry.displayName
-                ?: entry.number.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.call_log_unknown_caller)
-            Text(if (grouped.count > 1) "$name (${grouped.count})" else name)
-        },
-        supportingContent = {
-            Text(
-                text = typeLabel + " · " +
-                    DateUtils.getRelativeTimeSpanString(entry.timestampMillis) +
-                    sourceSuffix + wifiSuffix + arkSuffix + simSuffix,
-                color = if (entry.type == CallType.MISSED) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        },
-        leadingContent = {
-            val icon = when (entry.type) {
-                CallType.OUTGOING -> Icons.AutoMirrored.Filled.CallMade
-                CallType.BLOCKED -> Icons.Filled.Block
-                CallType.MISSED, CallType.REJECTED -> Icons.AutoMirrored.Filled.CallMissed
-                else -> Icons.AutoMirrored.Filled.CallReceived
-            }
-            Icon(icon, contentDescription = typeLabel)
-        },
-        trailingContent = {
+    val actions: @Composable () -> Unit = {
+        Row {
+            if (showSearch) WebSearchButton(entry.number)
             if (entry.source == CallSource.WHATSAPP) {
                 IconButton(
+                    modifier = Modifier.size(48.dp),
                     onClick = {
                         haptics.confirm()
                         onWhatsAppCall(entry)
@@ -313,6 +285,7 @@ private fun RecentsRowItem(
                 }
             } else {
                 IconButton(
+                    modifier = Modifier.size(48.dp),
                     onClick = {
                         haptics.confirm()
                         onCall(entry.number)
@@ -321,6 +294,61 @@ private fun RecentsRowItem(
                     CallRowIcon(entry.number)
                 }
             }
-        },
-    )
+        }
+    }
+    BoxWithConstraints {
+        val below = showSearch && maxWidth < 180.dp + 100.dp * LocalDensity.current.fontScale
+        Column {
+            ListItem(
+                colors = transparentListItemColors(),
+                modifier = Modifier.clickableListItem(
+                    onClick = {
+                        when {
+                            entry.number.isNotBlank() -> onOpenDetails(entry.number)
+                            entry.source == CallSource.WHATSAPP && entry.displayName != null ->
+                                onOpenNameDetails(entry.displayName)
+                            else -> Unit
+                        }
+                    },
+                    onLongClick = {
+                        if (entry.number.isNotBlank()) {
+                            clipboard.setText(AnnotatedString(entry.number))
+                            Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ),
+                headlineContent = {
+                    val name = entry.displayName
+                        ?: entry.number.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.call_log_unknown_caller)
+                    Text(if (grouped.count > 1) "$name (${grouped.count})" else name)
+                },
+                supportingContent = {
+                    Text(
+                        text = typeLabel + " · " +
+                            DateUtils.getRelativeTimeSpanString(entry.timestampMillis) +
+                            sourceSuffix + wifiSuffix + arkSuffix + simSuffix,
+                        color = if (entry.type == CallType.MISSED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+                leadingContent = {
+                    val icon = when (entry.type) {
+                        CallType.OUTGOING -> Icons.AutoMirrored.Filled.CallMade
+                        CallType.BLOCKED -> Icons.Filled.Block
+                        CallType.MISSED, CallType.REJECTED -> Icons.AutoMirrored.Filled.CallMissed
+                        else -> Icons.AutoMirrored.Filled.CallReceived
+                    }
+                    Icon(icon, contentDescription = typeLabel)
+                },
+                trailingContent = if (below) null else actions,
+            )
+            if (below) {
+                Box(Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 4.dp)) { actions() }
+            }
+        }
+    }
 }

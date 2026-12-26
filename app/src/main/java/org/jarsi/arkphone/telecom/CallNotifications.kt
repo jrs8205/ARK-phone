@@ -4,7 +4,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -17,6 +23,9 @@ import org.jarsi.arkphone.ui.incall.InCallActivity
 import org.jarsi.arkphone.util.preferSmallIcon
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal fun Context.canAnswerArkCall() =
+    checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
 @Singleton
 class CallNotifications @Inject constructor(
@@ -38,6 +47,7 @@ class CallNotifications @Inject constructor(
         const val CHANNEL_INCOMING_ARK_SILENT = "incoming_calls_ark_silent_v2"
         const val CHANNEL_INCOMING_SILENT = "incoming_calls_silent_v2"
         private val REPLACED_CHANNELS = listOf(
+            "ongoing_calls",
             "incoming_calls",
             "incoming_calls_silent",
             "incoming_calls_ark",
@@ -47,11 +57,14 @@ class CallNotifications @Inject constructor(
             "voip_calls",
         )
         const val CHANNEL_INCOMING_SILENCED = "incoming_calls_silenced"
-        const val CHANNEL_ONGOING = "ongoing_calls"
+        const val CHANNEL_ONGOING = "ongoing_calls_v2"
         const val NOTIFICATION_ID = 1
         const val ACTION_ANSWER = "org.jarsi.arkphone.action.ANSWER"
+        const val ACTION_HANG_UP = "org.jarsi.arkphone.action.HANG_UP"
         const val ACTION_DECLINE = "org.jarsi.arkphone.action.DECLINE"
         const val EXTRA_CALL_ID = "org.jarsi.arkphone.extra.CALL_ID"
+        private const val UNLOCK_CHECK_MS = 100L
+        private const val UNLOCK_CHECKS = 20
     }
 
     private val notificationManager =
@@ -135,8 +148,11 @@ class CallNotifications @Inject constructor(
         val ongoing = NotificationChannel(
             CHANNEL_ONGOING,
             context.getString(R.string.notification_channel_ongoing),
-            NotificationManager.IMPORTANCE_LOW,
+            // Android 17 filters LOW rows out of the keyguard even with PUBLIC visibility.
+            NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
+            setSound(null, null)
+            enableVibration(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         notificationManager.createNotificationChannel(incoming)
@@ -179,14 +195,70 @@ class CallNotifications @Inject constructor(
     }
 
     fun showIncomingCall(info: CallInfo, silentRing: Boolean = false, arkBanner: Boolean = false) {
-        notify(buildIncomingCall(info, silentRing, arkBanner = arkBanner))
+        postRing(info, silentRing, quiet = false, arkBanner)
     }
+
+    private var visibleId: String? = null
+    private var lockWatcher: BroadcastReceiver? = null
+    private val lockUpdates = Handler(Looper.getMainLooper())
+
+    private fun stopWatching() {
+        lockUpdates.removeCallbacksAndMessages(null)
+        lockWatcher?.let(context::unregisterReceiver)
+        lockWatcher = null
+    }
+
+    // One watcher for the single visible notification. The power-key silence
+    // watch ends on silence, but the quiet Answer button still needs updates.
+    private fun postRing(info: CallInfo, silentRing: Boolean, quiet: Boolean, arkBanner: Boolean) {
+        stopWatching()
+        visibleId = info.id
+        var broadcast = broadcastAnswer(info)
+        val watcher = object : BroadcastReceiver(), Runnable {
+            private var checksLeft = 0
+
+            override fun onReceive(context: Context, intent: Intent) {
+                if (lockWatcher !== this) return
+                lockUpdates.removeCallbacks(this)
+                checksLeft = if (intent.action == Intent.ACTION_SCREEN_OFF) 0 else UNLOCK_CHECKS
+                run()
+            }
+
+            override fun run() {
+                if (lockWatcher !== this) return
+                val next = broadcastAnswer(info)
+                // USER_PRESENT can precede the keyguard state change. Keep the
+                // broadcast until the phone actually reports awake and unlocked.
+                if (next && checksLeft > 0) {
+                    checksLeft--
+                    lockUpdates.postDelayed(this, UNLOCK_CHECK_MS)
+                }
+                if (next == broadcast) return
+                broadcast = next
+                notify(buildIncomingCall(info, silentRing, quiet, arkBanner, next, update = true))
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        // System UI can send USER_PRESENT from a different UID. Keep this exported
+        // receiver limited to protected broadcasts that ordinary apps cannot send.
+        ContextCompat.registerReceiver(context, watcher, filter, ContextCompat.RECEIVER_EXPORTED)
+        lockWatcher = watcher
+        notify(buildIncomingCall(info, silentRing, quiet, arkBanner, broadcast))
+    }
+
+    private fun broadcastAnswer(info: CallInfo) =
+        screenLockedOrOff() && (!info.viaArkCall || context.canAnswerArkCall())
 
     internal fun buildIncomingCall(
         info: CallInfo,
         silentRing: Boolean = false,
         quiet: Boolean = false,
         arkBanner: Boolean = false,
+        broadcast: Boolean = broadcastAnswer(info),
+        update: Boolean = false,
     ): Notification {
         val openCallScreen = PendingIntent.getActivity(
             context, 0, InCallActivity.intent(context),
@@ -230,20 +302,11 @@ class CallNotifications @Inject constructor(
             .preferSmallIcon()
             .setContentTitle(caller.name)
             .setContentText(context.getString(R.string.notification_incoming_title))
-            .apply {
-                if (!quiet) {
-                    addAction(
-                        R.drawable.ic_notification_call,
-                        context.getString(R.string.incall_decline),
-                        declineIntent(info.id),
-                    )
-                    addAction(
-                        R.drawable.ic_notification_call,
-                        context.getString(R.string.incall_answer),
-                        answerIntent(info.id),
-                    )
-                }
-            }
+            .addAction(R.drawable.ic_notification_call, context.getString(R.string.incall_decline),
+                callAction(info.id, ACTION_DECLINE))
+            .addAction(R.drawable.ic_notification_call, context.getString(R.string.incall_answer),
+                callAction(info.id, ACTION_ANSWER, activity = !broadcast))
+            .setOnlyAlertOnce(update || quiet)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .addPerson(caller)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -251,10 +314,10 @@ class CallNotifications @Inject constructor(
             .setOngoing(true)
             .setContentIntent(openCallScreen)
             .apply {
-                if (arkHighRing && !quiet) setFullScreenIntent(openCallScreen, true)
+                if (arkHighRing && !quiet && !update) setFullScreenIntent(openCallScreen, true)
             }
             .build()
-            .apply { if (!quiet) flags = flags or Notification.FLAG_INSISTENT }
+            .apply { if (!quiet && !update) flags = flags or Notification.FLAG_INSISTENT }
     }
 
     /**
@@ -280,14 +343,33 @@ class CallNotifications @Inject constructor(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setContentIntent(content)
+            .setOnlyAlertOnce(true)
+            .apply {
+                if (info != null && info.status.isOffHook) {
+                    addAction(R.drawable.ic_notification_call, context.getString(R.string.incall_end_call),
+                        callAction(info.id, ACTION_HANG_UP))
+                }
+            }
             .build()
     }
 
     fun showOngoingCall(info: CallInfo) {
+        stopWatching()
+        visibleId = info.id
         notify(buildOngoingCall(info))
     }
 
+    /** When call waiting ends, keep the original call operable over the lock. */
+    fun callEnded(id: String, calls: List<CallInfo>) {
+        if (visibleId != null && visibleId != id) return
+        val remaining = calls.filter { it.id != id && it.status.isOffHook }
+        val survivor = remaining.firstOrNull { it.status == CallStatus.ACTIVE } ?: remaining.firstOrNull()
+        if (survivor == null) clear() else showOngoingCall(survivor)
+    }
+
     fun clear() {
+        visibleId = null
+        stopWatching()
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 
@@ -296,28 +378,16 @@ class CallNotifications @Inject constructor(
      *  bar instead of heads-upping duplicate buttons over the call screen. */
     fun silenceRinging(info: CallInfo) {
         clear()
-        notify(buildIncomingCall(info, silentRing = true, quiet = true))
+        postRing(info, silentRing = true, quiet = true, arkBanner = false)
     }
 
-    private fun declineIntent(callId: String): PendingIntent {
-        val intent = Intent(context, CallActionReceiver::class.java)
-            .setAction(ACTION_DECLINE)
-            .putExtra(EXTRA_CALL_ID, callId)
-        return PendingIntent.getBroadcast(
-            context, ACTION_DECLINE.hashCode(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
-    /** Answering opens the in-call screen directly; the activity performs the answer. */
-    private fun answerIntent(callId: String): PendingIntent {
-        val intent = InCallActivity.intent(context)
-            .setAction(ACTION_ANSWER)
-            .putExtra(EXTRA_CALL_ID, callId)
-        return PendingIntent.getActivity(
-            context, ACTION_ANSWER.hashCode(), intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+    private fun callAction(id: String, action: String, activity: Boolean = false): PendingIntent {
+        // Extras alone do not distinguish PendingIntents. Both transports
+        // allocate a fresh local UUID for each call, including repeat callers.
+        val intent = if (activity) InCallActivity.intent(context) else Intent(context, CallActionReceiver::class.java)
+        intent.setAction(action).setData(Uri.fromParts("ark-call", id, null)).putExtra(EXTRA_CALL_ID, id)
+        return if (activity) PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        else PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
     }
 
     private fun notify(notification: Notification) {

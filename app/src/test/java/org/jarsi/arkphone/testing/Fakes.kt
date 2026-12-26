@@ -124,6 +124,10 @@ class FakeSettingsRepository(initial: Settings = Settings()) : SettingsRepositor
     override suspend fun setAnnounceWhatsApp(enabled: Boolean) {
         state.value = state.value.copy(announceWhatsApp = enabled)
     }
+
+    override suspend fun setAnswerOnSpeaker(enabled: Boolean) {
+        state.value = state.value.copy(answerOnSpeaker = enabled)
+    }
     override suspend fun setBlockAllCallers(enabled: Boolean) {
         state.value = state.value.copy(blockAllCallers = enabled)
     }

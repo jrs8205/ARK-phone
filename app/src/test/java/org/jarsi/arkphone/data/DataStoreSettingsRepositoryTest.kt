@@ -143,4 +143,12 @@ class DataStoreSettingsRepositoryTest {
         repository.setArkInternetCallsEnabled(false)
         assertFalse(repository.settings.first().arkInternetCallsEnabled)
     }
+
+    @Test fun answerOnSpeakerIsOptInAndPersists() = runTest {
+        val store = createDataStore()
+        val repo = DataStoreSettingsRepository(store)
+        assertFalse(repo.settings.first().answerOnSpeaker)
+        repo.setAnswerOnSpeaker(true)
+        assertTrue(DataStoreSettingsRepository(store).settings.first().answerOnSpeaker)
+    }
 }

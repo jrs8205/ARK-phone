@@ -30,6 +30,13 @@ internal fun compactRecipient(raw: CharSequence) = buildString {
     }
 }
 
+internal fun plainRecipient(raw: String, emergency: EmergencyNumbers): String? {
+    val number = compactRecipient(raw)
+    if (dialpadCode(number) != null || !plainNumber.matches(number) ||
+        runCatching { emergency.isEmergency(number) }.getOrDefault(true)) return null
+    return number
+}
+
 /** Stricter than the fallback for an existing call. Never guess a country while typing. */
 internal fun dialpadTarget(
     raw: String,
@@ -37,9 +44,7 @@ internal fun dialpadTarget(
     region: String?,
     label: (Intent) -> String?,
 ): DialpadTarget? {
-    val number = compactRecipient(raw)
-    if (dialpadCode(number) != null || !plainNumber.matches(number) ||
-        runCatching { emergency.isEmergency(number) }.getOrDefault(true)) return null
+    val number = plainRecipient(raw, emergency) ?: return null
 
     val candidate = if (number.startsWith("00")) "+" + number.drop(2) else number
     val country = region.orEmpty().uppercase(Locale.ROOT)

@@ -289,7 +289,7 @@
     <string name="ark_calls_mic_permission_button">Allow microphone</string>
     <string name="ark_calls_notifications_permission">Without notification permission an incoming internet call cannot ring at all.</string>
     <string name="ark_calls_notifications_permission_button">Allow notifications</string>
-    <string name="ark_calls_fsi_permission">To ring on a locked screen, ARK-phone needs the full-screen notification permission.</string>
+    <string name="ark_calls_fsi_permission">Allow full-screen notifications to show incoming ARK calls automatically on the lock screen.</string>
     <string name="ark_calls_fsi_permission_button">Open settings</string>
     <string name="ark_call_end_rejected">Call declined</string>
     <string name="ark_call_end_connection_lost">Internet call connection lost</string>
@@ -400,4 +400,11 @@
     <string name="template_chat">Open chat</string>
     <string name="dialpad_sms_role">Set ARK Phone as your default messaging app to write a message.</string>
     <string name="dialpad_sms_failed">Could not open the conversation.</string>
+    <string name="settings_answer_on_speaker_title">Answer on speaker</string>
+    <string name="settings_answer_on_speaker_description">Use the speaker when answering if no headset or Bluetooth device is available.</string>
+    <string name="search_number_web">Search the web</string>
+    <string name="search_number_question">Search the web for %1$s? Your browser or search app will send this number to its search provider.</string>
+    <string name="clipboard_paste_number">Paste number</string>
+    <string name="clipboard_dismiss">Dismiss clipboard suggestion</string>
+    <string name="clipboard_no_number">No phone number on the clipboard</string>
 </resources>

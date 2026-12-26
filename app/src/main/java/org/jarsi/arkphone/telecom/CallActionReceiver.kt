@@ -16,6 +16,15 @@ class CallActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            CallNotifications.ACTION_ANSWER -> {
+                val id = intent.getStringExtra(CallNotifications.EXTRA_CALL_ID) ?: return
+                val call = callController.calls.value.firstOrNull { it.id == id } ?: return
+                if (!call.viaArkCall || context.canAnswerArkCall()) callController.answer(id)
+            }
+            CallNotifications.ACTION_HANG_UP -> {
+                val id = intent.getStringExtra(CallNotifications.EXTRA_CALL_ID) ?: return
+                callController.hangUpOngoing(id)
+            }
             CallNotifications.ACTION_DECLINE -> {
                 intent.getStringExtra(CallNotifications.EXTRA_CALL_ID)?.let(callController::reject)
             }

@@ -284,7 +284,7 @@
     <string name="ark_calls_mic_permission_button">Mikrofon erlauben</string>
     <string name="ark_calls_notifications_permission">Ohne Benachrichtigungsberechtigung kann ein eingehender Internetanruf gar nicht klingeln.</string>
     <string name="ark_calls_notifications_permission_button">Benachrichtigungen erlauben</string>
-    <string name="ark_calls_fsi_permission">Um bei gesperrtem Bildschirm zu klingeln, braucht ARK-Telefon die Berechtigung für Vollbild-Benachrichtigungen.</string>
+    <string name="ark_calls_fsi_permission">Erlaube Vollbildbenachrichtigungen, damit eingehende ARK-Anrufe automatisch auf dem Sperrbildschirm erscheinen.</string>
     <string name="ark_calls_fsi_permission_button">Einstellungen öffnen</string>
     <string name="ark_call_end_rejected">Anruf abgelehnt</string>
     <string name="ark_call_end_connection_lost">Verbindung des Internetanrufs verloren</string>
@@ -395,4 +395,11 @@
     <string name="template_chat">Chat öffnen</string>
     <string name="dialpad_sms_role">Lege ARK Phone als Standard-SMS-App fest, um eine Nachricht zu schreiben.</string>
     <string name="dialpad_sms_failed">Die Unterhaltung konnte nicht geöffnet werden.</string>
+    <string name="settings_answer_on_speaker_title">Mit Lautsprecher annehmen</string>
+    <string name="settings_answer_on_speaker_description">Beim Annehmen den Lautsprecher nutzen, wenn kein Headset oder Bluetooth-Gerät verfügbar ist.</string>
+    <string name="search_number_web">Im Web suchen</string>
+    <string name="search_number_question">Im Web nach %1$s suchen? Dein Browser oder deine Such-App sendet die Nummer an den verwendeten Suchdienst.</string>
+    <string name="clipboard_paste_number">Nummer einfügen</string>
+    <string name="clipboard_dismiss">Vorschlag aus der Zwischenablage ausblenden</string>
+    <string name="clipboard_no_number">Keine Telefonnummer in der Zwischenablage</string>
 </resources>

@@ -14,6 +14,14 @@ class TelecomCallHandle(private val call: Call) : CallHandle {
     override val number: String?
         get() = call.details?.handle?.schemeSpecificPart
 
+    override val emergencyCall: Boolean
+        get() {
+            val details = call.details ?: return true
+            return details.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE) ||
+                (Build.VERSION.SDK_INT >= 29 &&
+                    details.hasProperty(Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL))
+        }
+
     override val displayName: String?
         get() {
             val details = call.details

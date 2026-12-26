@@ -85,4 +85,18 @@ class ContactActionsTest {
         context.openContactEditor("0401234567", null, null)
         assertEquals(context.getString(R.string.action_unavailable), ShadowToast.getTextOfLatestToast())
     }
+
+    @Test fun missingSearchHandlerHasNoBrowserUrlFallback() {
+        var attempts = 0
+        val context = object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
+            override fun startActivity(intent: Intent) {
+                assertEquals(Intent.ACTION_WEB_SEARCH, intent.action)
+                attempts++
+                throw ActivityNotFoundException()
+            }
+        }
+        context.searchWeb("0401234567")
+        assertEquals(1, attempts)
+        assertEquals(context.getString(R.string.action_unavailable), ShadowToast.getTextOfLatestToast())
+    }
 }

@@ -257,4 +257,48 @@ class CallNotificationsTest {
             notifications.buildIncomingCall(incomingCall(), silentRing = true).channelId,
         )
     }
+
+    @Test fun lockedAnswerUsesABroadcastEvenAfterSilencing() {
+        shadowOf(context.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        val notices = CallNotifications(context) { java.util.Optional.empty() }
+        for (quiet in listOf(false, true)) {
+            val actions = notices.buildIncomingCall(incomingCall(), quiet = quiet).actions
+            assertEquals(2, actions.size)
+            val answer = shadowOf(actions.last().actionIntent).savedIntent
+            assertEquals(ComponentName(context, CallActionReceiver::class.java), answer.component)
+            assertEquals(CallNotifications.ACTION_ANSWER, answer.action)
+        }
+        val ark = incomingCall().copy(viaArkCall = true)
+        shadowOf(context).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        assertTrue(notices.buildIncomingCall(ark).actions.last().actionIntent.isActivity)
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        assertTrue(!notices.buildIncomingCall(ark).actions.last().actionIntent.isActivity)
+    }
+
+    @Test fun ongoingChannelIsVisibleSilentAndHasOnlyTheCurrentHangUp() {
+        val notices = CallNotifications(context) { java.util.Optional.empty() }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("ongoing_calls", "old", NotificationManager.IMPORTANCE_LOW))
+        notices.ensureChannels()
+        val active = incomingCall().copy(status = CallStatus.ACTIVE)
+        val first = notices.buildOngoingCall(active)
+        val channel = manager.getNotificationChannel(first.channelId)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
+        assertNull(manager.getNotificationChannel("ongoing_calls"))
+        assertNull(channel.sound)
+        assertTrue(!channel.shouldVibrate())
+        assertNull(first.fullScreenIntent)
+        assertTrue(first.contentIntent.isActivity)
+        assertEquals(Notification.VISIBILITY_PUBLIC, first.visibility)
+        val stop = first.actions.single().actionIntent
+        assertTrue(!stop.isActivity)
+        val second = notices.buildOngoingCall(active.copy(id = "next")).actions.single().actionIntent
+        assertTrue(stop != second)
+        assertEquals("call-1", shadowOf(stop).savedIntent.getStringExtra(CallNotifications.EXTRA_CALL_ID))
+    }
+
+    @Test @Config(sdk = [30])
+    fun olderPhonesNeverRequireTheFullScreenGrant() {
+        assertTrue(CallNotifications(context) { java.util.Optional.empty() }.canUseFullScreenIntent())
+    }
 }

@@ -20,7 +20,8 @@ import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.awaitCancellation
 
-private fun Char.isPhoneCharacter() = isDigit() || this == '+' || this == '*' || this == '#'
+internal fun filterPhoneInput(text: CharSequence): String =
+    text.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }.toString()
 
 // Filter only the user's insertions. An external tel: number can already
 // contain a valid post-dial pause or wait outside the pasted range.
@@ -29,7 +30,7 @@ private val phoneInput = InputTransformation {
     for (change in changes.changeCount - 1 downTo 0) {
         val range = changes.getRange(change)
         val inserted = asCharSequence().subSequence(range.min, range.max)
-        val filtered = inserted.filter { it.isPhoneCharacter() }
+        val filtered = filterPhoneInput(inserted)
         if (inserted.isNotEmpty() && filtered.isEmpty()) {
             // An unsupported hardware key must not erase a selected number.
             revertAllChanges()

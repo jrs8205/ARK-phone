@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip.telecom
 
+import org.jarsi.arkphone.telecom.SpeakerRoutes
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.jarsi.arkphone.data.SettingsCache
@@ -88,11 +89,19 @@ class CallControllerVoipCallUi @Inject constructor(
     }
 
     override fun silenceRinging(handle: VoipCallHandle) {
-        callController.calls.value.firstOrNull { it.id == handle.id }
-            ?.let(ringSilencer::silenceRinging)
+        callController.answering(handle.id)
+        // This path is an answer. Unlike a power-key silence it retires both actions.
+        screenOff.stop(handle.id)
+        callerAnnouncer.onRingingStopped(handle.id)
+        callNotifications.clear()
     }
 
-    override fun clearNotification() = callNotifications.clear()
+    override fun clearNotification() {
+        val calls = callController.calls.value
+        if (calls.isEmpty()) return callNotifications.clear()
+        val ark = calls.firstOrNull { it.viaArkCall } ?: return
+        callNotifications.callEnded(ark.id, calls)
+    }
 
     override fun openCallScreen() {
         context.startActivity(InCallActivity.intent(context))
@@ -115,14 +124,16 @@ class CallControllerVoipCallUi @Inject constructor(
         callController.detachAudioController(AudioControllerOwner.ARK)
     }
 
-    override fun audioStateChanged(muted: Boolean, speakerOn: Boolean) {
+    override fun routesChanged(id: String, routes: SpeakerRoutes) = callController.arkRoutes(id, routes)
+
+    override fun audioStateChanged(muted: Boolean, speakerOn: Boolean, earpiece: Boolean) {
         // Off speaker, an ARK call plays through the earpiece — and the
         // earpiece flag is what arms the proximity screen-off. Left false, the
         // screen stayed lit against the ear (field-hit 2026-08-09 17:27).
         callController.onAudioStateChanged(
             muted = muted,
             speakerOn = speakerOn,
-            earpiece = !speakerOn,
+            earpiece = earpiece,
         )
     }
 }

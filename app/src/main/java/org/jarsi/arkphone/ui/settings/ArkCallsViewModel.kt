@@ -28,7 +28,9 @@ data class ArkCallsUiState(
     val micPermissionMissing: Boolean = false,
     val fullScreenIntentMissing: Boolean = false,
     val notificationsPermissionMissing: Boolean = false,
-)
+) {
+    val showHomeNotice: Boolean get() = available && enabled && !code.isNullOrBlank() && fullScreenIntentMissing
+}
 
 @HiltViewModel
 class ArkCallsViewModel @Inject constructor(

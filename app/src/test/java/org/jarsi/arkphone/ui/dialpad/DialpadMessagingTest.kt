@@ -17,6 +17,9 @@ import org.jarsi.arkphone.testing.*
 import org.jarsi.arkphone.ui.conversation.ConversationActivity
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ContentProviderController
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
@@ -328,5 +331,91 @@ class DialpadMessagingTest {
                     kotlin.math.abs(color.blue - ink.blue) < .05f
             }
         })
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun clipboardTargetsFitAboveTheFieldAndDisappearWhenItHasText() {
+        val empty = TextFieldState()
+        var dismissed = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                DialpadContent(DialpadUiState(), empty, "FI", {}, {}, {}, {},
+                    clipboard = {
+                        ClipboardButtons({ empty.edit { append("0401234567") } }, { dismissed = true })
+                    })
+            }
+        }
+        val chip = compose.onNodeWithText("Paste number").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val close = button("Dismiss clipboard suggestion").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val fieldBounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue(chip.fetchSemanticsNode().boundsInRoot.bottom <= fieldBounds.top)
+        assertTrue(chip.fetchSemanticsNode().boundsInRoot.right <= close.fetchSemanticsNode().boundsInRoot.left)
+        close.performClick()
+        assertTrue(dismissed)
+        chip.performClick()
+        chip.assertDoesNotExist()
+        assertEquals("0401234567", empty.text.toString())
+        button("Call").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun saveIsSeventhAndKeepsFieldAndThreeAlignedActionsInTheRemainingHeight() {
+        val state = DialpadUiState(
+            suggestions = (1L..3L).map { Contact(it, "Contact $it", "040123$it", null, false) },
+            historySuggestions = (1..3).map { HistorySuggestion("040555$it", "040555$it") },
+            saveNumber = number,
+        )
+        val input = TextFieldState(number)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                // Reserve space for navigation and system bars on the 640 dp display.
+                Box(Modifier.height(512.dp)) {
+                    DialpadContent(state, input, "FI", {}, {}, {}, {}, target = target(number))
+                }
+            }
+        }
+        val list = compose.onNode(hasScrollToIndexAction())
+        compose.onNodeWithText("Contact 1").assertIsDisplayed()
+        list.performScrollToIndex(5)
+        compose.onNodeWithText("0405553").assertIsDisplayed()
+        list.performScrollToIndex(6)
+        val save = compose.onNodeWithText("Add to contacts").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        val fieldBounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue(save.fetchSemanticsNode().boundsInRoot.bottom <= fieldBounds.top)
+        listOf("SMS", "Call", "WhatsApp").forEachIndexed { index, label ->
+            val rect = button(label).assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode().boundsInRoot
+            val key = compose.onNodeWithText(listOf("*", "0", "#")[index]).fetchSemanticsNode().boundsInRoot
+            assertEquals(key.center.x, rect.center.x, 1f)
+            assertTrue(key.bottom <= rect.top)
+        }
+        save.performClick()
+        val intent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+        assertEquals(Intent.ACTION_INSERT_OR_EDIT, intent.action)
+        assertEquals(number, intent.getStringExtra(android.provider.ContactsContract.Intents.Insert.PHONE))
+        assertEquals(number, input.text.toString())
+    }
+
+    @Test fun noMatchesAndNoEditorReportsFailureWithoutClearingTheField() {
+        val input = TextFieldState(number)
+        compose.setContent {
+            val context = LocalContext.current
+            val missing = remember { object : ContextWrapper(context) {
+                override fun startActivity(intent: Intent) {
+                    intents += intent
+                    throw ActivityNotFoundException()
+                }
+            } }
+            CompositionLocalProvider(LocalContext provides missing) {
+                DialpadContent(DialpadUiState(saveNumber = number), input, "FI", {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("Add to contacts").assertIsDisplayed().performClick()
+        assertEquals(listOf(Intent.ACTION_INSERT_OR_EDIT, Intent.ACTION_INSERT), intents.map { it.action })
+        assertEquals(ApplicationProvider.getApplicationContext<Application>()
+            .getString(org.jarsi.arkphone.R.string.action_unavailable), ShadowToast.getTextOfLatestToast())
+        assertEquals(number, input.text.toString())
     }
 }

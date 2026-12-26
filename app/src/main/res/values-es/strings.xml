@@ -292,7 +292,7 @@
     <string name="ark_calls_mic_permission_button">Permitir micrófono</string>
     <string name="ark_calls_notifications_permission">Sin permiso de notificaciones, una llamada entrante por internet no puede sonar.</string>
     <string name="ark_calls_notifications_permission_button">Permitir notificaciones</string>
-    <string name="ark_calls_fsi_permission">Para sonar con la pantalla bloqueada, ARK-teléfono necesita el permiso de notificaciones a pantalla completa.</string>
+    <string name="ark_calls_fsi_permission">Permite las notificaciones a pantalla completa para mostrar automáticamente las llamadas ARK entrantes en la pantalla de bloqueo.</string>
     <string name="ark_calls_fsi_permission_button">Abrir ajustes</string>
     <string name="ark_call_end_rejected">Llamada rechazada</string>
     <string name="ark_call_end_connection_lost">Se perdió la conexión de la llamada por internet</string>
@@ -405,4 +405,11 @@
     <string name="template_chat">Abrir chat</string>
     <string name="dialpad_sms_role">Establece ARK Phone como aplicación de SMS predeterminada para escribir un mensaje.</string>
     <string name="dialpad_sms_failed">No se pudo abrir la conversación.</string>
+    <string name="settings_answer_on_speaker_title">Contestar con altavoz</string>
+    <string name="settings_answer_on_speaker_description">Usar el altavoz al contestar si no hay auriculares ni dispositivos Bluetooth disponibles.</string>
+    <string name="search_number_web">Buscar en Internet</string>
+    <string name="search_number_question">¿Buscar %1$s en Internet? El navegador o la aplicación de búsqueda enviará este número a su buscador.</string>
+    <string name="clipboard_paste_number">Pegar número</string>
+    <string name="clipboard_dismiss">Ocultar sugerencia del portapapeles</string>
+    <string name="clipboard_no_number">No hay ningún número de teléfono en el portapapeles</string>
 </resources>

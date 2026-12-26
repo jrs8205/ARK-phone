@@ -1,6 +1,19 @@
 package org.jarsi.arkphone.ui.recents
 
+import android.app.Application
+import android.app.SearchManager
+import android.content.Intent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import org.jarsi.arkphone.data.model.Contact
+import org.jarsi.arkphone.util.SavedNumbers
+import org.junit.Assert.assertTrue
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -180,5 +193,57 @@ class RecentsScreenTest {
         )
         composeRule.onNodeWithText("Matti Meikäläinen").performClick()
         assertNull(opened)
+    }
+
+    @Test fun confirmUsesOnlyTheDisplayedNumberAndCancelDoesNothing() {
+        val number = "+358 40-123 4567"
+        val app = shadowOf(ApplicationProvider.getApplicationContext<Application>())
+        setContent(entry(number = number))
+        val button = composeRule.onNodeWithContentDescription("Search the web")
+        button.performClick()
+        composeRule.onNodeWithText(number, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertNull(app.nextStartedActivity)
+        button.performClick()
+        composeRule.onNodeWithText("Search the web").performClick()
+        val intent = app.nextStartedActivity
+        assertEquals(Intent.ACTION_WEB_SEARCH, intent.action)
+        assertEquals(number, intent.getStringExtra(SearchManager.QUERY))
+        assertNull(intent.data)
+    }
+
+    @Test fun allSavedNumbersAndPrivateOrNamelessRowsAreExcluded() {
+        val saved = SavedNumbers(listOf(Contact(7, "Anna", "123", null, false, listOf("+358401234567"))))
+        val rows = listOf("040 1234567", "123", "-1", "", "private").mapIndexed { index, number ->
+            GroupedCallLogEntry(entry(number = number).copy(id = index.toLong()), 1)
+        }
+        composeRule.setContent {
+            RecentsContent(RecentsUiState(loading = false, entries = rows), {}, {}, savedNumbers = saved)
+        }
+        composeRule.onAllNodesWithContentDescription("Search the web").assertCountEquals(0)
+    }
+
+    @Test fun waitingForContactsHidesSearch() {
+        composeRule.setContent {
+            RecentsContent(RecentsUiState(loading = false, entries = listOf(GroupedCallLogEntry(entry(), 1))),
+                {}, {}, contactsLoading = true)
+        }
+        composeRule.onAllNodesWithContentDescription("Search the web").assertCountEquals(0)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun largeTextStaysAboveTwoSeparateTargets() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                RecentsContent(RecentsUiState(loading = false, entries = listOf(GroupedCallLogEntry(entry(), 1))), {}, {})
+            }
+        }
+        fun bounds(label: String) = composeRule.onNodeWithContentDescription(label).assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+        val call = bounds("Call")
+        val web = bounds("Search the web")
+        val text = composeRule.onNodeWithText("Matti Meikäläinen").fetchSemanticsNode().boundsInRoot
+        assertTrue(web.right <= call.left)
+        assertTrue(text.bottom <= web.top && text.bottom <= call.top)
     }
 }

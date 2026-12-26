@@ -1,11 +1,15 @@
 package org.jarsi.arkphone.telecom
 
 import android.app.Application
+import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import android.os.PowerManager
 import android.telecom.Call
+import java.util.concurrent.TimeUnit
 import androidx.test.core.app.ApplicationProvider
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.voip.VoipCallState
@@ -15,6 +19,7 @@ import org.jarsi.arkphone.voip.telecom.VoipCallDirection
 import org.jarsi.arkphone.voip.telecom.VoipCallHandle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,7 +64,9 @@ class HardwareRingSilenceTest {
 
     private fun channel() = notifications.getNotification(CallNotifications.NOTIFICATION_ID)?.channelId
 
+    // Count the power-key silence watches separately from the answer-button refresh.
     private fun receivers() = shadowOf(context).getReceiversForIntent(Intent(Intent.ACTION_SCREEN_OFF))
+        .filterNot { it in shadowOf(context).getReceiversForIntent(Intent(Intent.ACTION_USER_PRESENT)) }
 
     @Test fun telecomSilencesAllRingingCarrierHandlesOncePerRequest() {
         val silenced = mutableListOf<String>()
@@ -200,5 +207,152 @@ class HardwareRingSilenceTest {
         screen(false)
         assertEquals(CallNotifications.CHANNEL_INCOMING_SILENCED, channel())
         assertEquals(CallStatus.RINGING, service.callController.calls.value.single().status)
+    }
+
+    @Test fun swapTargetsOnlyTheRingingCallAndKeepsTheUpdateQuiet() {
+        val controller = service.callController
+        val other = FakeCallHandle("first", telecomState = Call.STATE_ACTIVE)
+        val handle = FakeCallHandle("second")
+        controller.onCallAdded(other)
+        controller.onCallAdded(handle)
+        val notices = service.callNotifications
+        notices.ensureChannels()
+        notices.showIncomingCall(controller.calls.value.last())
+        fun current() = notifications.getNotification(CallNotifications.NOTIFICATION_ID)
+        assertEquals(true, current().actions.last().actionIntent.isActivity)
+        screen(false)
+        val locked = current()
+        assertFalse(locked.actions.last().actionIntent.isActivity)
+        assertEquals(null, locked.fullScreenIntent)
+        assertEquals(true, locked.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        val answer = shadowOf(locked.actions.last().actionIntent).savedIntent
+        screen(true)
+        assertEquals(true, current().actions.last().actionIntent.isActivity)
+        val receiver = CallActionReceiver().apply { callController = controller }
+        receiver.onReceive(context, answer)
+        assertEquals(true, handle.answered)
+        assertFalse(other.answered)
+        handle.answered = false
+        handle.telecomState = Call.STATE_ACTIVE
+        controller.onCallChanged()
+        notices.showOngoingCall(controller.calls.value.last())
+        receiver.onReceive(context, answer)
+        assertFalse(handle.answered)
+        val hangUp = shadowOf(current().actions.single().actionIntent).savedIntent
+        receiver.onReceive(context, hangUp)
+        assertEquals(true, handle.disconnected)
+        assertFalse(other.disconnected)
+        notices.clear()
+    }
+
+    @Test fun oldButtonsCannotAnswerDeclineOrEndARepeatCallAndArkHangUpIgnoresTheCarrier() {
+        val controller = service.callController
+        val notices = service.callNotifications
+        val carrier = FakeCallHandle("carrier", telecomState = Call.STATE_ACTIVE)
+        val old = FakeCallHandle("old", viaArkCall = true)
+        val next = FakeCallHandle("next", viaArkCall = true)
+        val receiver = CallActionReceiver().apply { callController = controller }
+        controller.onCallAdded(carrier)
+        controller.onCallAdded(old)
+        val info = controller.calls.value.last()
+        val stale = notices.buildIncomingCall(info, broadcast = true).actions.toList() +
+            notices.buildOngoingCall(info.copy(status = CallStatus.ACTIVE)).actions.single()
+        controller.onCallRemoved(old.id)
+        controller.onCallAdded(next)
+        stale.forEach { receiver.onReceive(context, shadowOf(it.actionIntent).savedIntent) }
+        assertFalse(next.answered || next.rejected || next.disconnected)
+        next.telecomState = Call.STATE_ACTIVE
+        controller.onCallChanged()
+        val stop = notices.buildOngoingCall(controller.calls.value.last()).actions.single()
+        receiver.onReceive(context, shadowOf(stop.actionIntent).savedIntent)
+        assertEquals(true, next.disconnected)
+        assertFalse(carrier.disconnected)
+    }
+
+    @Test fun endingAWaitingRingRestoresTheOtherCallsHangUpAndDisarmsSwaps() {
+        val notices = service.callNotifications
+        notices.ensureChannels()
+        val active = CallInfo("first", "123", null, CallStatus.ACTIVE, 1)
+        val waiting = active.copy(id = "waiting", status = CallStatus.RINGING)
+        notices.showOngoingCall(active)
+        notices.showIncomingCall(waiting)
+        notices.callEnded(waiting.id, listOf(active))
+        screen(false)
+        val current = notifications.getNotification(CallNotifications.NOTIFICATION_ID)
+        assertEquals(CallNotifications.CHANNEL_ONGOING, current.channelId)
+        assertEquals(active.id, shadowOf(current.actions.single().actionIntent)
+            .savedIntent.getStringExtra(CallNotifications.EXTRA_CALL_ID))
+        notices.clear()
+    }
+
+    @Test fun userPresentBeforeKeyguardClearsStillRestoresActivityAnswerQuietly() {
+        val notices = service.callNotifications
+        notices.ensureChannels()
+        val keyguard = shadowOf(context.getSystemService(KeyguardManager::class.java))
+        val main = shadowOf(Looper.getMainLooper())
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        fun current() = notifications.getNotification(CallNotifications.NOTIFICATION_ID)
+        for (ark in listOf(false, true)) {
+            val info = CallInfo("ring-$ark", "123", null, CallStatus.RINGING, null, viaArkCall = ark)
+            keyguard.setKeyguardLocked(ark)
+            notices.showIncomingCall(info)
+            if (!ark) {
+                assertTrue(current().actions.last().actionIntent.isActivity)
+                screen(false)
+                keyguard.setKeyguardLocked(true)
+                screen(true)
+            }
+            main.idleFor(3, TimeUnit.SECONDS) // PIN entry outlasts the wake-up rechecks.
+            assertFalse(current().actions.last().actionIntent.isActivity)
+            context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+            main.idleFor(250, TimeUnit.MILLISECONDS)
+            assertFalse(current().actions.last().actionIntent.isActivity)
+            keyguard.setKeyguardLocked(false)
+            main.idleFor(1, TimeUnit.SECONDS)
+            val updated = current()
+            val answer = updated.actions.last().actionIntent
+            assertTrue(answer.isActivity)
+            assertEquals(info.id, shadowOf(answer).savedIntent.getStringExtra(CallNotifications.EXTRA_CALL_ID))
+            assertTrue(updated.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertEquals(0, updated.flags and Notification.FLAG_INSISTENT)
+            assertEquals(null, updated.fullScreenIntent)
+            notices.clear()
+        }
+    }
+
+    @Test fun aDelayedUnlockCheckCannotRepostAnEndedRingOverTheOngoingCall() {
+        val notices = service.callNotifications
+        notices.ensureChannels()
+        val keyguard = shadowOf(context.getSystemService(KeyguardManager::class.java))
+        val main = shadowOf(Looper.getMainLooper())
+        keyguard.setKeyguardLocked(true)
+        val info = CallInfo("old", "123", null, CallStatus.RINGING, null)
+        notices.silenceRinging(info)
+        context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        main.idle()
+        notices.showOngoingCall(info.copy(status = CallStatus.ACTIVE))
+        keyguard.setKeyguardLocked(false)
+        main.idleFor(3, TimeUnit.SECONDS)
+        assertEquals(CallNotifications.CHANNEL_ONGOING, channel())
+        notices.clear()
+    }
+
+    @Test fun ringWatcherAcceptsUnlockFromSystemUiAndOnlyListensForProtectedActions() {
+        val notices = service.callNotifications
+        notices.ensureChannels()
+        shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        notices.showIncomingCall(CallInfo("ring", "123", null, CallStatus.RINGING, null))
+
+        // A broadcast sent by this app would also reach a non-exported receiver.
+        val watcher = shadowOf(context).registeredReceivers.single {
+            it.intentFilter.hasAction(Intent.ACTION_USER_PRESENT)
+        }
+        assertEquals(Context.RECEIVER_EXPORTED, watcher.flags)
+        assertEquals(
+            setOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT),
+            watcher.intentFilter.actionsIterator().asSequence().toSet(),
+        )
+        notices.clear()
+        assertTrue(shadowOf(context).getReceiversForIntent(Intent(Intent.ACTION_USER_PRESENT)).isEmpty())
     }
 }

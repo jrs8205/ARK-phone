@@ -10,6 +10,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.ui.incall.InCallActivity
 
 private const val DTMF_TONE_MILLIS = 150L
@@ -19,9 +20,61 @@ private const val DTMF_TONE_MILLIS = 150L
 enum class AudioControllerOwner { CARRIER, ARK }
 
 @Singleton
-class CallController internal constructor(private val removeCallTask: () -> Unit = {}) {
+class CallController internal constructor(
+    private val speakerEnabled: () -> Boolean = { false },
+    private val emergencyNumbers: EmergencyNumbers = EmergencyNumbers { true },
+    private val removeCallTask: () -> Unit = {},
+) {
 
-    @Inject constructor(@ApplicationContext context: Context) : this({ InCallActivity.removeTask(context) })
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        settings: SettingsCache,
+        emergencyNumbers: EmergencyNumbers,
+    ) : this({ settings.ready && settings.current.answerOnSpeaker }, emergencyNumbers, { InCallActivity.removeTask(context) })
+
+    // Only an observed incoming ring can arm this. Consume the opportunity
+    // before issuing a request, including a request that fails synchronously.
+    private val awaitingSpeaker = mutableSetOf<String>()
+    private val routes = mutableMapOf<AudioControllerOwner, SpeakerRoutes>()
+
+    @Synchronized
+    fun carrierRoutes(route: Int, supported: Int) {
+        routes[AudioControllerOwner.CARRIER] = SpeakerRoutes.carrier(route, supported)
+        considerSpeaker()
+    }
+
+    @Synchronized
+    fun arkRoutes(id: String, snapshot: SpeakerRoutes) {
+        if (handles[id]?.viaArkCall != true) return
+        routes[AudioControllerOwner.ARK] = snapshot
+        considerSpeaker()
+    }
+
+    @Synchronized
+    fun answering(id: String) {
+        if (otherCallInProgress(id)) awaitingSpeaker.remove(id)
+    }
+
+    private fun otherCallInProgress(id: String) =
+        handles.values.any { it.id != id && mapTelecomState(it.telecomState).isOffHook }
+
+    private fun considerSpeaker() {
+        for (id in awaitingSpeaker.toList()) {
+            val handle = handles[id] ?: continue
+            val status = mapTelecomState(handle.telecomState)
+            if (status == CallStatus.RINGING) continue
+            if (status == CallStatus.DIALING && handle.viaArkCall && !otherCallInProgress(id)) continue
+            val owner = if (handle.viaArkCall) AudioControllerOwner.ARK else AudioControllerOwner.CARRIER
+            val eligible = status == CallStatus.ACTIVE && speakerEnabled() && !otherCallInProgress(id)
+            val snapshot = routes[owner]
+            if (eligible && snapshot == null) continue
+            awaitingSpeaker.remove(id)
+            if (!eligible || snapshot?.canSwitch != true || handle.emergencyCall) continue
+            val number = handle.number
+            if (!number.isNullOrBlank() && emergencyNumbers.isEmergency(number)) continue
+            audioControllers[owner]?.let { runCatching { it.requestAutomaticSpeaker() } }
+        }
+    }
 
     // The foreground screen owns its closing grace. If it leaves during
     // that grace, or Telecom removes the call with no screen alive, retire
@@ -63,12 +116,15 @@ class CallController internal constructor(private val removeCallTask: () -> Unit
     private val audioController: InCallAudioController?
         get() = audioControllers.values.lastOrNull()
 
+    @Synchronized
     fun attachAudioController(owner: AudioControllerOwner, controller: InCallAudioController) {
         audioControllers.remove(owner)
         audioControllers[owner] = controller
     }
 
+    @Synchronized
     fun detachAudioController(owner: AudioControllerOwner) {
+        routes.remove(owner)
         audioControllers.remove(owner)
     }
 
@@ -93,6 +149,9 @@ class CallController internal constructor(private val removeCallTask: () -> Unit
     @Synchronized
     fun onCallAdded(handle: CallHandle) {
         removeTaskWhenHidden = false
+        if (handle.id !in handles && mapTelecomState(handle.telecomState) == CallStatus.RINGING) {
+            awaitingSpeaker += handle.id
+        }
         handles[handle.id] = handle
         _endedCall.value = null
         publish()
@@ -110,6 +169,10 @@ class CallController internal constructor(private val removeCallTask: () -> Unit
     @Synchronized
     fun onCallRemoved(id: String) {
         val removed = handles.remove(id) ?: return
+        awaitingSpeaker.remove(id)
+        if (handles.values.none { it.viaArkCall == removed.viaArkCall }) {
+            routes.remove(if (removed.viaArkCall) AudioControllerOwner.ARK else AudioControllerOwner.CARRIER)
+        }
         if (removed.disconnectError != null) {
             _endedCall.value = infoOf(removed).copy(status = CallStatus.DISCONNECTED)
         }
@@ -122,12 +185,18 @@ class CallController internal constructor(private val removeCallTask: () -> Unit
 
     @Synchronized
     fun answer(id: String) {
-        handles[id]?.answer()
+        answering(id)
+        handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING }?.answer()
     }
 
     @Synchronized
     fun reject(id: String) {
-        handles[id]?.reject()
+        handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING }?.reject()
+    }
+
+    @Synchronized
+    fun hangUpOngoing(id: String) {
+        handles[id]?.takeIf { mapTelecomState(it.telecomState).isOffHook }?.disconnect()
     }
 
     @Synchronized
@@ -158,7 +227,9 @@ class CallController internal constructor(private val removeCallTask: () -> Unit
         audioController?.applyMuted(!_audio.value.muted)
     }
 
+    @Synchronized
     fun toggleSpeaker() {
+        awaitingSpeaker.clear()
         audioController?.applyRoute(speaker = !_audio.value.speakerOn)
     }
 
@@ -179,5 +250,6 @@ class CallController internal constructor(private val removeCallTask: () -> Unit
 
     private fun publish() {
         _calls.value = handles.values.map(::infoOf)
+        considerSpeaker()
     }
 }

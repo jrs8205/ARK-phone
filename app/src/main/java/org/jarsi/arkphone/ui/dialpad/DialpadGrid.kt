@@ -3,6 +3,11 @@ package org.jarsi.arkphone.ui.dialpad
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +39,7 @@ fun DialpadGrid(
     onVoicemail: () -> Unit = {},
     onSpeedDial: (Int) -> Unit = {},
     compact: Boolean = false,
+    alignWithActions: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 12.dp)) {
@@ -45,6 +51,7 @@ fun DialpadGrid(
                 row.forEach { (digit, letters) ->
                     DialpadKey(
                         digit = digit,
+                        alignWithActions = alignWithActions,
                         letters = letters,
                         size = if (compact) 52.dp else 72.dp,
                         onKey = { key ->
@@ -92,6 +99,7 @@ fun DialpadGrid(
 @Composable
 private fun DialpadKey(
     digit: Char,
+    alignWithActions: Boolean,
     letters: String,
     size: Dp,
     onKey: (Char) -> Unit,
@@ -102,6 +110,7 @@ private fun DialpadKey(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier
+            .then(if (alignWithActions) Modifier.width(72.dp).wrapContentWidth() else Modifier)
             .size(size)
             .clip(CircleShape)
             .combinedClickable(
@@ -111,14 +120,18 @@ private fun DialpadKey(
             ),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = digit.toString(), style = MaterialTheme.typography.headlineSmall)
-                if (letters.isNotEmpty()) {
-                    Text(
-                        text = letters,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            val density = LocalDensity.current
+            val keyDensity = if (alignWithActions) Density(density.density, density.fontScale.coerceAtMost(1.05f)) else density
+            CompositionLocalProvider(LocalDensity provides keyDensity) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(text = digit.toString(), style = MaterialTheme.typography.headlineSmall)
+                    if (letters.isNotEmpty()) {
+                        Text(
+                            text = letters,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

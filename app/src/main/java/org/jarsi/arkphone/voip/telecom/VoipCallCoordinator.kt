@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip.telecom
 
+import org.jarsi.arkphone.telecom.SpeakerRoutes
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -139,6 +140,11 @@ class VoipCallCoordinator(
         /** Set when the platform withdrew the call; ring() checks it. */
         var telecomFailed: Boolean = false,
         var ringbackJob: Job? = null,
+        var routes: SpeakerRoutes? = null,
+        var followAutomaticRoute: Boolean = false,
+        var muted: Boolean = false,
+        var speaker: Boolean = false,
+        var earpiece: Boolean = true,
     )
 
     /**
@@ -151,6 +157,7 @@ class VoipCallCoordinator(
         var call: ActiveCall? = null
         override fun answer() {
             call?.let { current ->
+                if (active !== current || current.answeredByUser || !hasMicPermission()) return
                 Log.i(TAG, "ARK user answer id=${current.handle.id}")
                 current.answeredByUser = true
                 telecom.answered(current.handle.id)
@@ -184,7 +191,7 @@ class VoipCallCoordinator(
             Log.i(TAG, "ARK startCall refused: no mic permission")
             return false
         }
-        val id = "voip-out-${link.code}"
+        val id = java.util.UUID.randomUUID().toString()
         val sessionScope = newSessionScope()
         val session = sessionFactory.create(link.code, null, emptyList(), -1L, null, sessionScope)
         val actions = SessionActions(session)
@@ -294,7 +301,7 @@ class VoipCallCoordinator(
     }
 
     private fun ring(call: IncomingArkCall, number: String?, nickname: String?) {
-        val id = "voip-in-${call.fromCode}"
+        val id = java.util.UUID.randomUUID().toString()
         val sessionScope = newSessionScope()
         val session = sessionFactory.create(
             call.fromCode,
@@ -350,35 +357,50 @@ class VoipCallCoordinator(
         armConnectTimeout(activeCall, VOIP_INCOMING_RING_TIMEOUT_MS)
     }
 
-    /**
-     * Mute acts on the WebRTC track, the route on Telecom; the reflected UI
-     * state is optimistic — good enough until endpoints are observed live.
-     */
     private fun attachAudio(call: ActiveCall) {
-        var muted = false
-        var speaker = false
         ui.attachAudioControls(object : InCallAudioController {
-            override fun applyMuted(m: Boolean) {
-                muted = m
-                call.session.setMicEnabled(!m)
-                ui.audioStateChanged(muted, speaker)
+            override fun applyMuted(muted: Boolean) {
+                call.muted = muted
+                call.session.setMicEnabled(!muted)
+                ui.audioStateChanged(muted, call.speaker, call.earpiece)
             }
-            override fun applyRoute(s: Boolean) {
-                speaker = s
-                telecom.requestSpeaker(call.handle.id, s)
-                ui.audioStateChanged(muted, speaker)
+
+            override fun applyRoute(speaker: Boolean) {
+                call.followAutomaticRoute = false
+                call.speaker = speaker
+                call.earpiece = !speaker
+                telecom.requestSpeaker(call.handle.id, speaker)
+                ui.audioStateChanged(call.muted, speaker)
+            }
+
+            override fun requestAutomaticSpeaker() {
+                if (active !== call || call.routes?.canSwitch != true) return
+                call.followAutomaticRoute = true
+                telecom.requestAutomaticSpeaker(call.handle.id)
             }
         })
+        call.routes?.let { ui.routesChanged(call.handle.id, it) }
     }
 
     private fun addToTelecom(call: ActiveCall): Boolean = telecom.add(
         call.handle,
-        onSystemAnswer = {
+        onSystemAnswer = answer@{
+            if (active !== call || call.answeredByUser || !hasMicPermission()) return@answer
             call.answeredByUser = true
             ui.silenceRinging(call.handle)
             call.session.answer()
         },
         onSystemDisconnect = { call.session.hangUp() },
+        onRoutes = routes@{ snapshot ->
+            if (active !== call) return@routes
+            call.routes = snapshot
+            if (call.followAutomaticRoute) {
+                call.speaker = snapshot.speaker
+                call.earpiece = snapshot.earpiece
+                ui.audioStateChanged(call.muted, call.speaker, call.earpiece)
+            }
+            ui.routesChanged(call.handle.id, snapshot)
+        },
         onFailed = { onTelecomFailed(call) },
     )
 
@@ -412,6 +434,7 @@ class VoipCallCoordinator(
         call.stateJob = scope.launch {
             call.session.state.collect { state ->
                 call.handle.onState(state)
+                if (state == VoipCallState.InCall) telecom.setActive(call.handle.id)
                 ui.changed()
                 when (state) {
                     VoipCallState.Connecting ->
@@ -423,7 +446,6 @@ class VoipCallCoordinator(
                     VoipCallState.InCall -> {
                         call.answered = true
                         call.timeoutJob?.cancel()
-                        telecom.setActive(call.handle.id)
                         ui.startCallService()
                         ui.showOngoing(call.handle)
                     }

@@ -87,11 +87,11 @@ class ArkInCallService : InCallService() {
             lastStatus.remove(handle.id)
             callerAnnouncer.onRingingStopped(handle.id)
             callController.onCallRemoved(handle.id)
+            callNotifications.callEnded(handle.id, callController.calls.value)
             silentlyBlocked.remove(handle.id)?.let { (number, notBefore) ->
                 appScope.launch { rejectedCallReclassifier.markBlocked(number, notBefore) }
             }
         }
-        if (calls.isEmpty()) callNotifications.clear()
     }
 
     override fun onSilenceRinger() {
@@ -106,6 +106,7 @@ class ArkInCallService : InCallService() {
             speakerOn = audioState.route == CallAudioState.ROUTE_SPEAKER,
             earpiece = audioState.route == CallAudioState.ROUTE_EARPIECE,
         )
+        callController.carrierRoutes(audioState.route, audioState.supportedRouteMask)
     }
 
     private fun publishUpdate(handle: TelecomCallHandle) {
@@ -127,7 +128,7 @@ class ArkInCallService : InCallService() {
                     startActivity(InCallActivity.intent(this))
                 }
             }
-            CallStatus.DISCONNECTED -> callNotifications.clear()
+            CallStatus.DISCONNECTED -> callNotifications.callEnded(info.id, callController.calls.value)
             else -> Unit
         }
     }

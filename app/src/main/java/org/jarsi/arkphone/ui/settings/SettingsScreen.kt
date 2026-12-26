@@ -114,6 +114,7 @@ fun SettingsScreen(
         onAnnounceModeChanged = viewModel::onAnnounceModeChanged,
         onAnnounceIntervalChanged = viewModel::onAnnounceIntervalChanged,
         onAnnounceWhatsAppChanged = viewModel::onAnnounceWhatsAppChanged,
+        onAnswerOnSpeakerChanged = viewModel::onAnswerOnSpeakerChanged,
         onGrantNotificationAccess = {
             runCatching {
                 context.startActivity(
@@ -173,6 +174,7 @@ fun SettingsContent(
     arkCallsAvailable: Boolean = true,
     hasNotificationAccess: Boolean = true,
     onAnnounceWhatsAppChanged: (Boolean) -> Unit = {},
+    onAnswerOnSpeakerChanged: (Boolean) -> Unit = {},
     onGrantNotificationAccess: () -> Unit = {},
     simAccounts: List<SimAccount> = emptyList(),
     onCallSimAccountChanged: (String?) -> Unit = {},
@@ -309,6 +311,35 @@ fun SettingsContent(
                 ) {
                     Text(stringResource(R.string.settings_grant_notification_access))
                 }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = settings.answerOnSpeaker,
+                        role = Role.Switch,
+                        onValueChange = {
+                            haptics.click()
+                            onAnswerOnSpeakerChanged(it)
+                        },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        stringResource(R.string.settings_answer_on_speaker_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        stringResource(R.string.settings_answer_on_speaker_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // The toggleable row is the single accessible target.
+                Switch(checked = settings.answerOnSpeaker, onCheckedChange = null)
             }
             // One SIM means there is nothing to choose between.
             if (simAccounts.size > 1) {

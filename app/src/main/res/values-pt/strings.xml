@@ -292,7 +292,7 @@
     <string name="ark_calls_mic_permission_button">Permitir microfone</string>
     <string name="ark_calls_notifications_permission">Sem permissão de notificações, uma chamada recebida pela internet não consegue tocar.</string>
     <string name="ark_calls_notifications_permission_button">Permitir notificações</string>
-    <string name="ark_calls_fsi_permission">Para tocar com a tela bloqueada, o ARK-telefone precisa da permissão de notificações em tela cheia.</string>
+    <string name="ark_calls_fsi_permission">Permita notificações em tela cheia para exibir automaticamente as chamadas ARK recebidas na tela de bloqueio.</string>
     <string name="ark_calls_fsi_permission_button">Abrir configurações</string>
     <string name="ark_call_end_rejected">Chamada recusada</string>
     <string name="ark_call_end_connection_lost">Conexão da chamada pela internet perdida</string>
@@ -405,4 +405,11 @@
     <string name="template_chat">Abrir conversa</string>
     <string name="dialpad_sms_role">Defina o ARK Phone como app de SMS padrão para escrever uma mensagem.</string>
     <string name="dialpad_sms_failed">Não foi possível abrir a conversa.</string>
+    <string name="settings_answer_on_speaker_title">Atender no viva-voz</string>
+    <string name="settings_answer_on_speaker_description">Usar o viva-voz ao atender se não houver fone de ouvido ou dispositivo Bluetooth disponível.</string>
+    <string name="search_number_web">Pesquisar na web</string>
+    <string name="search_number_question">Pesquisar %1$s na web? O navegador ou aplicativo de pesquisa enviará o número ao serviço de busca que utiliza.</string>
+    <string name="clipboard_paste_number">Colar número</string>
+    <string name="clipboard_dismiss">Ocultar sugestão da área de transferência</string>
+    <string name="clipboard_no_number">Nenhum número de telefone na área de transferência</string>
 </resources>

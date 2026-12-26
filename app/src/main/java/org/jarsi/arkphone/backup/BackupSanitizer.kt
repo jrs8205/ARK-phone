@@ -36,6 +36,7 @@ object BackupSanitizer {
         "announce_mode" to Type.STRING,
         "announce_interval_seconds" to Type.INT,
         "announce_whatsapp" to Type.BOOLEAN,
+        "answer_on_speaker" to Type.BOOLEAN,
         "block_all_callers" to Type.BOOLEAN,
         "block_hidden_numbers" to Type.BOOLEAN,
         "block_unknown_callers" to Type.BOOLEAN,

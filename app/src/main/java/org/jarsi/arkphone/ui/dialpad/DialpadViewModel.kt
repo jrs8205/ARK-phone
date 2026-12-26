@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
@@ -27,12 +28,15 @@ import org.jarsi.arkphone.data.ContactsRepository
 import org.jarsi.arkphone.data.SpeedDialRepository
 import org.jarsi.arkphone.data.model.Contact
 import org.jarsi.arkphone.di.DefaultDispatcher
+import org.jarsi.arkphone.telecom.EmergencyNumbers
+import org.jarsi.arkphone.util.SavedNumbers
 import org.jarsi.arkphone.util.DialingRegion
 
 data class DialpadUiState(
     val suggestions: List<Contact> = emptyList(),
     val historySuggestions: List<HistorySuggestion> = emptyList(),
     val speedDial: Map<Int, String> = emptyMap(),
+    val saveNumber: String? = null,
 )
 
 /** A call-log number matching the typed prefix, offered like a contact hit. */
@@ -51,17 +55,19 @@ internal fun formatDialpadNumber(number: String, countryIso: String): String {
 
 @HiltViewModel
 class DialpadViewModel @Inject constructor(
-    contactsRepository: ContactsRepository,
+    private val contactsRepository: ContactsRepository,
     private val speedDialRepository: SpeedDialRepository,
     callLogRepository: CallLogRepository,
     private val dialingRegion: DialingRegion,
     @DefaultDispatcher private val matchDispatcher: CoroutineDispatcher,
     val telephony: DialpadTelephony,
     val messaging: DialpadMessaging? = null,
+    private val emergency: EmergencyNumbers = EmergencyNumbers { true },
 ) : ViewModel() {
 
     private val callLog = callLogRepository.callLog()
 
+    internal val clipboardOffers = ClipboardOffers()
     val field = TextFieldState()
     val countryIso: String get() = dialingRegion.countryIso()
     private val number = snapshotFlow { field.text.toString() }
@@ -78,6 +84,7 @@ class DialpadViewModel @Inject constructor(
     private data class Suggestions(
         val contacts: List<Contact> = emptyList(),
         val history: List<HistorySuggestion> = emptyList(),
+        val saveNumber: String? = null,
     )
 
     /** Matching times libphonenumber over the whole call log, so it runs off
@@ -86,17 +93,19 @@ class DialpadViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val suggestions =
         combine(
-            contactsRepository.contacts(),
+            contactsRepository.contacts().map { it to SavedNumbers(it) },
             number,
             callLog,
         ) { contacts, typed, log ->
             Triple(contacts, typed, log)
-        }.mapLatest { (contacts, typed, log) ->
+        }.mapLatest { (snapshot, typed, log) ->
+            val (contacts, saved) = snapshot
             val country = dialingRegion.countryIso()
             val e164 = { candidate: String ->
                 PhoneNumberUtils.formatNumberToE164(candidate, country)
             }
             Suggestions(
+                saveNumber = plainRecipient(typed, emergency)?.takeUnless { it in saved }?.let { typed },
                 contacts = DialpadMatcher.filter(contacts, typed, e164).take(3),
                 history = DialpadMatcher
                     .filterHistory(log, contacts, typed, e164)
@@ -117,12 +126,15 @@ class DialpadViewModel @Inject constructor(
                 suggestions = matched.contacts,
                 historySuggestions = matched.history,
                 speedDial = speedDial,
+                saveNumber = matched.saveNumber,
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = DialpadUiState(),
         )
+
+    fun refreshContacts() = contactsRepository.refresh()
 
     fun saveSpeedDial(digit: Int, number: String) {
         viewModelScope.launch { speedDialRepository.set(digit, number) }

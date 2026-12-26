@@ -75,6 +75,7 @@ import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
 import org.jarsi.arkphone.ui.recents.callTypeLabelRes
 import org.jarsi.arkphone.util.formatDuration
+import org.jarsi.arkphone.ui.components.WebSearchButton
 import org.jarsi.arkphone.util.isContactNumber
 
 @Composable
@@ -296,6 +297,9 @@ fun CallDetailContent(
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
+                }
+                if (!uiState.contactPending && uiState.contact == null && isContactNumber(uiState.number)) {
+                    WebSearchButton(uiState.number, showLabel = true)
                 }
             }
             if (!uiState.contactPending && (uiState.contact != null || isContactNumber(uiState.number))) {

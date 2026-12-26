@@ -1,6 +1,8 @@
 package org.jarsi.arkphone.ui.incall
 
 import android.app.ActivityManager
+import androidx.activity.result.contract.ActivityResultContracts
+import org.jarsi.arkphone.telecom.canAnswerArkCall
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -119,9 +121,24 @@ class InCallActivity : ComponentActivity() {
         answerFromIntent(intent)
     }
 
+    private var waitingForMic: String? = null
+    private val requestMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = waitingForMic
+        waitingForMic = null
+        if (granted && id != null && canAnswerArkCall()) callController.answer(id)
+    }
+
     private fun answerFromIntent(intent: Intent?) {
         if (intent?.action == CallNotifications.ACTION_ANSWER) {
-            intent.getStringExtra(CallNotifications.EXTRA_CALL_ID)?.let(callController::answer)
+            val id = intent.getStringExtra(CallNotifications.EXTRA_CALL_ID) ?: return
+            intent.action = null
+            val call = callController.calls.value.firstOrNull { it.id == id && it.status == CallStatus.RINGING } ?: return
+            if (call.viaArkCall && !canAnswerArkCall()) {
+                waitingForMic = id
+                requestMic.launch(android.Manifest.permission.RECORD_AUDIO)
+            } else {
+                callController.answer(id)
+            }
         }
     }
 }

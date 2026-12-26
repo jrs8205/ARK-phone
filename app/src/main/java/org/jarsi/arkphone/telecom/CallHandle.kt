@@ -54,6 +54,7 @@ interface CallHandle {
 
     /** True for a call carried over the internet rather than the carrier. */
     val viaArkCall: Boolean get() = false
+    val emergencyCall: Boolean get() = false
     fun answer()
     fun reject()
     fun disconnect()
@@ -83,4 +84,5 @@ data class CallAudioUiState(
 interface InCallAudioController {
     fun applyMuted(muted: Boolean)
     fun applyRoute(speaker: Boolean)
+    fun requestAutomaticSpeaker() = applyRoute(true)
 }

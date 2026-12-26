@@ -43,6 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.ui.components.openAppAction
 import org.jarsi.arkphone.ui.components.rememberHaptics
 
 @Composable
@@ -87,11 +88,7 @@ fun ArkCallsScreen(
             }
         },
         onRequestFullScreenIntent = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
-                    .setData(Uri.fromParts("package", context.packageName, null))
-                runCatching { context.startActivity(intent) }
-            }
+            context.openFullScreenSettings()
         },
     )
 }
@@ -243,8 +240,16 @@ fun ArkCallsContent(
     }
 }
 
+internal fun android.content.Context.openFullScreenSettings() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+            .setData(Uri.fromParts("package", packageName, null))
+        openAppAction(intent)
+    }
+}
+
 @Composable
-private fun PermissionBanner(
+internal fun PermissionBanner(
     text: String,
     buttonText: String,
     onClick: () -> Unit,

@@ -284,7 +284,7 @@
     <string name="ark_calls_mic_permission_button">Luba mikrofon</string>
     <string name="ark_calls_notifications_permission">Ilma märguannete loata ei saa sissetulev internetikõne üldse heliseda.</string>
     <string name="ark_calls_notifications_permission_button">Luba märguanded</string>
-    <string name="ark_calls_fsi_permission">Lukustatud ekraanil helisemiseks vajab ARK-telefon täisekraani märguannete luba.</string>
+    <string name="ark_calls_fsi_permission">Luba täisekraaniteavitused, et sissetulevad ARK-kõned avaneksid lukustuskuval automaatselt.</string>
     <string name="ark_calls_fsi_permission_button">Ava seaded</string>
     <string name="ark_call_end_rejected">Kõne lükati tagasi</string>
     <string name="ark_call_end_connection_lost">Internetikõne ühendus katkes</string>
@@ -395,4 +395,11 @@
     <string name="template_chat">Ava vestlus</string>
     <string name="dialpad_sms_role">Sõnumi kirjutamiseks määra ARK Phone vaikesõnumirakenduseks.</string>
     <string name="dialpad_sms_failed">Vestlust ei saanud avada.</string>
+    <string name="settings_answer_on_speaker_title">Vasta valjuhääldiga</string>
+    <string name="settings_answer_on_speaker_description">Kasuta vastamisel valjuhääldit, kui kõrvaklappe ega Bluetooth-seadet pole saadaval.</string>
+    <string name="search_number_web">Otsi veebist</string>
+    <string name="search_number_question">Kas otsida veebist numbrit %1$s? Brauser või otsingurakendus saadab numbri oma otsinguteenusele.</string>
+    <string name="clipboard_paste_number">Kleebi number</string>
+    <string name="clipboard_dismiss">Peida lõikelaua soovitus</string>
+    <string name="clipboard_no_number">Lõikelaual pole telefoninumbrit</string>
 </resources>

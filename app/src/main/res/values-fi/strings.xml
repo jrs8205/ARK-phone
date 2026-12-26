@@ -284,7 +284,7 @@
     <string name="ark_calls_mic_permission_button">Salli mikrofoni</string>
     <string name="ark_calls_notifications_permission">Ilman ilmoituslupaa saapuva nettipuhelu ei voi soida lainkaan.</string>
     <string name="ark_calls_notifications_permission_button">Salli ilmoitukset</string>
-    <string name="ark_calls_fsi_permission">Jotta puhelu soi lukitulla näytöllä, ARK-puhelin tarvitsee koko näytön ilmoitusten luvan.</string>
+    <string name="ark_calls_fsi_permission">Salli koko näytön ilmoitukset, jotta saapuva ARK-puhelu avaa puhelunäkymän automaattisesti lukitusnäytölle.</string>
     <string name="ark_calls_fsi_permission_button">Avaa asetukset</string>
     <string name="ark_call_end_rejected">Puhelu hylättiin</string>
     <string name="ark_call_end_connection_lost">Nettipuhelun yhteys katkesi</string>
@@ -395,4 +395,11 @@
     <string name="template_chat">Avaa keskustelu</string>
     <string name="dialpad_sms_role">Aseta ARK-puhelin oletusviestisovellukseksi, jotta voit kirjoittaa viestin.</string>
     <string name="dialpad_sms_failed">Keskustelua ei voitu avata.</string>
+    <string name="settings_answer_on_speaker_title">Vastaa kaiuttimella</string>
+    <string name="settings_answer_on_speaker_description">Puhelu alkaa kaiuttimella, jos kuulokkeita tai Bluetooth-laitetta ei ole käytettävissä.</string>
+    <string name="search_number_web">Hae verkosta</string>
+    <string name="search_number_question">Haetaanko numeroa %1$s verkosta? Selain tai hakusovellus lähettää numeron käyttämälleen hakupalvelulle.</string>
+    <string name="clipboard_paste_number">Liitä numero</string>
+    <string name="clipboard_dismiss">Piilota leikepöytäehdotus</string>
+    <string name="clipboard_no_number">Leikepöydällä ei ole puhelinnumeroa</string>
 </resources>

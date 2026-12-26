@@ -173,7 +173,9 @@ class CallDetailViewModel @Inject constructor(
             contact.value = ContactState()
             return
         }
-        if (contact.value.number != number) contact.value = ContactState(pending = true, number = number)
+        if (contact.value.number != number || contact.value.match == null) {
+            contact.value = ContactState(pending = true, number = number)
+        }
         contactJob = viewModelScope.launch {
             val match = contactsRepository.lookupContact(number)
             val details = match?.contactId?.let { contactsRepository.contactDetails(it) }

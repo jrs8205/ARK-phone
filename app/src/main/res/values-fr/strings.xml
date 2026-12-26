@@ -292,7 +292,7 @@
     <string name="ark_calls_mic_permission_button">Autoriser le micro</string>
     <string name="ark_calls_notifications_permission">Sans l\'autorisation des notifications, un appel Internet entrant ne peut pas sonner du tout.</string>
     <string name="ark_calls_notifications_permission_button">Autoriser les notifications</string>
-    <string name="ark_calls_fsi_permission">Pour sonner sur un écran verrouillé, ARK-téléphone a besoin de l\'autorisation des notifications plein écran.</string>
+    <string name="ark_calls_fsi_permission">Autorisez les notifications en plein écran pour afficher automatiquement les appels ARK entrants sur l’écran verrouillé.</string>
     <string name="ark_calls_fsi_permission_button">Ouvrir les paramètres</string>
     <string name="ark_call_end_rejected">Appel refusé</string>
     <string name="ark_call_end_connection_lost">Connexion de l\'appel Internet perdue</string>
@@ -405,4 +405,11 @@
     <string name="template_chat">Ouvrir la discussion</string>
     <string name="dialpad_sms_role">Définissez ARK Phone comme application SMS par défaut pour rédiger un message.</string>
     <string name="dialpad_sms_failed">Impossible d’ouvrir la conversation.</string>
+    <string name="settings_answer_on_speaker_title">Répondre en haut-parleur</string>
+    <string name="settings_answer_on_speaker_description">Utiliser le haut-parleur si aucun casque ni appareil Bluetooth n’est disponible.</string>
+    <string name="search_number_web">Rechercher sur le Web</string>
+    <string name="search_number_question">Rechercher %1$s sur le Web ? Votre navigateur ou application de recherche enverra ce numéro à son moteur de recherche.</string>
+    <string name="clipboard_paste_number">Coller le numéro</string>
+    <string name="clipboard_dismiss">Masquer la suggestion du presse-papiers</string>
+    <string name="clipboard_no_number">Aucun numéro de téléphone dans le presse-papiers</string>
 </resources>

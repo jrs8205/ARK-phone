@@ -95,4 +95,24 @@ class ArkCallsViewModelTest {
         assertFalse(settings.state.value.arkInternetCallsEnabled)
         assertFalse(model.uiState.value.enabled)
     }
+
+    @Test fun homeNoticeRequiresAnEnabledAccountAndRefreshesAfterSettings() = runTest {
+        var allowed = false
+        val model = ArkCallsViewModel(identities, settings, Optional.of(gateway), FakePermissionChecker()) { allowed }
+        val scheduler = mainDispatcherRule.dispatcher.scheduler
+        scheduler.runCurrent()
+        assertFalse(model.uiState.value.showHomeNotice)
+        identities.save(ArkIdentity("ARK-7K3M-Q2FP", "Test", "token"))
+        scheduler.runCurrent()
+        assertTrue(model.uiState.value.showHomeNotice)
+        allowed = true
+        model.refreshPermissions()
+        assertFalse(model.uiState.value.showHomeNotice)
+        allowed = false
+        model.refreshPermissions()
+        assertTrue(model.uiState.value.showHomeNotice)
+        model.onEnabledChanged(false)
+        assertFalse(model.uiState.value.showHomeNotice)
+        assertFalse(model.uiState.value.copy(available = false, enabled = true).showHomeNotice)
+    }
 }

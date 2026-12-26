@@ -284,7 +284,7 @@
     <string name="ark_calls_mic_permission_button">Tillåt mikrofon</string>
     <string name="ark_calls_notifications_permission">Utan aviseringsbehörighet kan ett inkommande internetsamtal inte ringa alls.</string>
     <string name="ark_calls_notifications_permission_button">Tillåt aviseringar</string>
-    <string name="ark_calls_fsi_permission">För att ringa på en låst skärm behöver ARK-telefon behörighet för helskärmsaviseringar.</string>
+    <string name="ark_calls_fsi_permission">Tillåt helskärmsaviseringar så att inkommande ARK-samtal visas automatiskt på låsskärmen.</string>
     <string name="ark_calls_fsi_permission_button">Öppna inställningar</string>
     <string name="ark_call_end_rejected">Samtalet avvisades</string>
     <string name="ark_call_end_connection_lost">Internetsamtalets anslutning bröts</string>
@@ -395,4 +395,11 @@
     <string name="template_chat">Öppna chatt</string>
     <string name="dialpad_sms_role">Ange ARK Phone som standardapp för meddelanden för att skriva ett meddelande.</string>
     <string name="dialpad_sms_failed">Det gick inte att öppna konversationen.</string>
+    <string name="settings_answer_on_speaker_title">Svara med högtalare</string>
+    <string name="settings_answer_on_speaker_description">Använd högtalaren vid svar om inget headset eller Bluetooth-enhet är tillgänglig.</string>
+    <string name="search_number_web">Sök på webben</string>
+    <string name="search_number_question">Sök efter %1$s på webben? Din webbläsare eller sökapp skickar numret till sin söktjänst.</string>
+    <string name="clipboard_paste_number">Klistra in nummer</string>
+    <string name="clipboard_dismiss">Dölj förslaget från urklipp</string>
+    <string name="clipboard_no_number">Inget telefonnummer i urklipp</string>
 </resources>

@@ -7,6 +7,8 @@ import app.cash.turbine.test
 import kotlinx.coroutines.test.runTest
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallType
+import org.jarsi.arkphone.data.model.Contact
+import org.jarsi.arkphone.telecom.EmergencyNumbers
 import org.jarsi.arkphone.testing.FakeCallLogRepository
 import org.jarsi.arkphone.testing.FakeContactsRepository
 import org.jarsi.arkphone.testing.FakeSpeedDialRepository
@@ -52,7 +54,8 @@ class DialpadViewModelTest {
 
     private fun viewModel(
         matchDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcherRule.dispatcher,
-    ) = DialpadViewModel(contacts, speedDial, callLog, DialingRegion { "FI" }, matchDispatcher, FakeDialpadTelephony())
+    ) = DialpadViewModel(contacts, speedDial, callLog, DialingRegion { "FI" }, matchDispatcher, FakeDialpadTelephony(),
+        emergency = EmergencyNumbers { it == "112" })
 
     @Test
     fun starAndHashNumbersAreShownAsTyped() {
@@ -201,5 +204,39 @@ class DialpadViewModelTest {
         viewModel.saveSpeedDial(4, "0401234567")
         mainDispatcherRule.dispatcher.scheduler.runCurrent()
         assertEquals(mapOf(4 to "0401234567"), speedDial.state.value)
+    }
+
+    @Test fun saveAppearsForAPlainUnknownNumberAndGoesAwayWhenSavedAsASecondaryNumber() = runTest {
+        val vm = viewModel()
+        val raw = "0401234567"
+        vm.setNumber(raw)
+        vm.uiState.test {
+            mainDispatcherRule.dispatcher.scheduler.runCurrent()
+            assertEquals(raw, expectMostRecentItem().saveNumber)
+            contacts.allContacts.value = listOf(Contact(7, "Anna", "123", null, false, listOf("+358401234567")))
+            vm.refreshContacts()
+            mainDispatcherRule.dispatcher.scheduler.runCurrent()
+            assertEquals(null, expectMostRecentItem().saveNumber)
+            assertEquals(raw, vm.field.text.toString())
+            assertEquals(1, contacts.refreshCalls)
+        }
+    }
+
+    @Test fun savingExcludesEmergencyCodesShortInputAndEverySavedNumber() = runTest {
+        contacts.allContacts.value = listOf(Contact(7, "Anna", "040-1234567", null, false))
+        val vm = viewModel()
+        vm.uiState.test {
+            for (input in listOf("", "12", "*#06#", "*123#", "112", "0401234567", "1,23", "ABC123")) {
+                vm.setNumber(input)
+                Snapshot.sendApplyNotifications()
+                mainDispatcherRule.dispatcher.scheduler.runCurrent()
+                assertEquals(input, null, vm.uiState.value.saveNumber)
+            }
+            vm.setNumber("123")
+            Snapshot.sendApplyNotifications()
+            mainDispatcherRule.dispatcher.scheduler.runCurrent()
+            assertEquals("123", vm.uiState.value.saveNumber)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 }

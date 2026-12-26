@@ -42,6 +42,9 @@ import org.jarsi.arkphone.ui.recents.RecentsFilterChips
 import org.jarsi.arkphone.ui.recents.RecentsUiState
 import org.jarsi.arkphone.ui.recents.RecentsViewModel
 import org.jarsi.arkphone.ui.settings.SettingsActivity
+import org.jarsi.arkphone.ui.settings.ArkCallsViewModel
+import org.jarsi.arkphone.ui.settings.PermissionBanner
+import org.jarsi.arkphone.ui.settings.openFullScreenSettings
 import org.jarsi.arkphone.util.PhoneSearch
 
 @Composable
@@ -54,9 +57,12 @@ fun HomeScreen(
     contactsViewModel: ContactsViewModel = hiltViewModel(key = "home-favorites"),
     onFocusSearch: (() -> Unit)? = null,
 ) {
+    val arkCalls: ArkCallsViewModel = hiltViewModel()
+    val arkState by arkCalls.uiState.collectAsStateWithLifecycle()
     val recentsUiState by recentsViewModel.uiState.collectAsStateWithLifecycle()
     val contactsUiState by contactsViewModel.uiState.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
+        arkCalls.refreshPermissions()
         recentsViewModel.refreshPermissionState()
         contactsViewModel.refreshPermissionState()
         onPauseOrDispose { }
@@ -64,6 +70,7 @@ fun HomeScreen(
     val context = LocalContext.current
     HomeContent(
         contacts = contactsUiState,
+        onOpenFullScreenSettings = if (arkState.showHomeNotice) context::openFullScreenSettings else null,
         onOpenContact = { context.startActivity(ContactCardActivity.intent(context, it)) },
         recentsUiState = recentsUiState,
         onCall = onCall,
@@ -92,6 +99,7 @@ fun HomeContent(
     onQueryChange: (String) -> Unit = {},
     onFilterChange: (RecentsFilter) -> Unit = {},
     onFocusSearch: (() -> Unit)? = null,
+    onOpenFullScreenSettings: (() -> Unit)? = null,
 ) {
     val favorites = if (contacts.hasPermission) contacts.favorites else emptyList()
     val searching = recentsUiState.query.isNotBlank()
@@ -118,6 +126,15 @@ fun HomeContent(
             onFocusSearch = onFocusSearch,
             onOpenSettings = onOpenSettings,
         )
+        if (onOpenFullScreenSettings != null) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                PermissionBanner(
+                    stringResource(R.string.ark_calls_fsi_permission),
+                    stringResource(R.string.ark_calls_fsi_permission_button),
+                    onOpenFullScreenSettings,
+                )
+            }
+        }
         if (recentsUiState.hasPermission) {
             RecentsFilterChips(
                 selected = recentsUiState.filter,
@@ -149,7 +166,9 @@ fun HomeContent(
             RecentsContent(
                 uiState = recentsUiState,
                 contactResults = matches,
+                savedNumbers = contacts.savedNumbers.takeIf { contacts.hasPermission },
                 contactsLoading = contacts.hasPermission && contacts.loading,
+                savedNumbersPending = contacts.hasPermission && contacts.savedNumbers == null,
                 onOpenContact = onOpenContact,
                 onCall = onCall,
                 onRequestPermissions = onRequestPermissions,

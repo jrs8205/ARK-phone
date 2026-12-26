@@ -3,10 +3,13 @@ package org.jarsi.arkphone.ui.detail
 import android.app.Application
 import android.content.ContentUris
 import android.content.Intent
+import android.content.res.Configuration
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.Intents.Insert
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +28,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Locale
+import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.CallLogEntry
 import org.jarsi.arkphone.data.model.CallSource
 import org.jarsi.arkphone.data.model.CallType
@@ -238,6 +243,7 @@ class CallDetailContentTest {
     @Test
     fun cachedDisplayNameDoesNotTurnAddIntoEdit() {
         setContent(uiState())
+        composeRule.onNodeWithText("Search the web").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Add to contacts").assertIsDisplayed()
         composeRule.onNodeWithText("Show contact").assertDoesNotExist()
@@ -251,6 +257,7 @@ class CallDetailContentTest {
     @Test
     fun savedCallerOpensTheLocalCardFromAboveEdit() {
         setContent(uiState().copy(contact = ContactMatch("Alice", null, 47)))
+        composeRule.onNodeWithText("Search the web").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("More options").performClick()
         val show = composeRule.onNodeWithText("Show contact").assertIsDisplayed()
         val edit = composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
@@ -265,6 +272,7 @@ class CallDetailContentTest {
     @Test
     fun pendingCallerLookupCannotShowAnOldContact() {
         setContent(uiState().copy(contactPending = true, contact = ContactMatch("Previous", null, 8)))
+        composeRule.onNodeWithText("Search the web").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("More options").performClick()
         composeRule.onNodeWithText("Show contact").assertDoesNotExist()
         composeRule.onNodeWithText("Edit contact").assertDoesNotExist()
@@ -328,5 +336,58 @@ class CallDetailContentTest {
         composeRule.onNodeWithText("Show contact").assertIsDisplayed()
         composeRule.onNodeWithText("Edit contact").assertIsDisplayed()
         composeRule.onNodeWithText("Add to contacts").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun webActionShowsItsWholeLabelInAllLanguagesAtDoubleFontSize() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        fun resourcesFor(tag: String) = app.createConfigurationContext(
+            Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) },
+        ).resources
+        val resources = mutableStateOf(resourcesFor("en"))
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+                LocalResources provides resources.value,
+            ) {
+                CallDetailContent(uiState(), {}, {}, {}, {}, {}, {}, {})
+            }
+        }
+        val screen = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        assertEquals(with(composeRule.density) { 320.dp.toPx() }, screen.width, 1f)
+        val overflows = mutableListOf<String>()
+        for (tag in listOf("en", "fi", "sv", "de", "fr", "es", "et", "ru", "pt", "it", "pl")) {
+            val localized = resourcesFor(tag)
+            composeRule.runOnIdle { resources.value = localized }
+            val label = localized.getString(R.string.search_number_web)
+            val button = composeRule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            val bounds = button.fetchSemanticsNode().boundsInRoot
+            val results = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val layout = results.single()
+            assertEquals(label, label.length, layout.getLineEnd(layout.lineCount - 1))
+            for (line in 0 until layout.lineCount) {
+                assertTrue(label, !layout.isLineEllipsized(line))
+                val right = layout.getLineRight(line)
+                val bottom = layout.getLineBottom(line)
+                if (right > layout.size.width || bottom > layout.size.height) {
+                    overflows += "$tag line $line ends at ($right, $bottom) in ${layout.size}"
+                }
+            }
+            assertTrue(label, bounds.left >= screen.left && bounds.right <= screen.right)
+            assertTrue(label, bounds.width >= layout.size.width + with(composeRule.density) { 32.dp.toPx() } - 1)
+        }
+        assertTrue(overflows.joinToString(), overflows.isEmpty())
+    }
+
+    @Test fun labelledWebActionStillAsksBeforeSearching() {
+        setContent(uiState())
+        composeRule.onNodeWithText("Search the web").performScrollTo().performClick()
+        composeRule.onNodeWithText("Search the web for 0401234567?", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(null, shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity)
     }
 }

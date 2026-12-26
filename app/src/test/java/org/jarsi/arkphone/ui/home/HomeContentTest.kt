@@ -15,6 +15,7 @@ import org.jarsi.arkphone.data.model.Contact
 import org.jarsi.arkphone.ui.contacts.ContactsUiState
 import org.jarsi.arkphone.ui.recents.GroupedCallLogEntry
 import org.jarsi.arkphone.ui.recents.RecentsUiState
+import org.jarsi.arkphone.util.SavedNumbers
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -195,5 +196,43 @@ class HomeContentTest {
         composeRule.onNodeWithText("Contacts").assertDoesNotExist()
         composeRule.onNodeWithText("Alice").assertDoesNotExist()
         composeRule.onNodeWithText("Alice Work").assertIsDisplayed()
+    }
+
+    @Test fun missingContactPermissionAllowsSearchAndHomeCanOpenFullScreenSettings() {
+        val entry = CallLogEntry(7, "0401234567", "Cached name", CallType.INCOMING, 0, 0)
+        var opened = false
+        composeRule.setContent {
+            HomeContent(
+                contacts = ContactsUiState(hasPermission = false),
+                recentsUiState = RecentsUiState(loading = false, entries = listOf(GroupedCallLogEntry(entry, 1))),
+                onCall = {}, onRequestPermissions = {}, onOpenFullScreenSettings = { opened = true },
+            )
+        }
+        composeRule.onNodeWithText("Open settings").assertIsDisplayed().performClick()
+        assertEquals(true, opened)
+        composeRule.onNodeWithContentDescription("Search the web").assertIsDisplayed()
+    }
+
+    @Test fun refreshingSavedNumbersKeepsSearchResultsButHidesTheWebAction() {
+        val alice = contact(1, "Alice")
+        val index = androidx.compose.runtime.mutableStateOf<SavedNumbers?>(SavedNumbers(listOf(alice)))
+        val call = CallLogEntry(7, "12345", "Alice Work", CallType.INCOMING, 0, 0)
+        composeRule.setContent {
+            HomeContent(
+                contacts = ContactsUiState(loading = false, favorites = listOf(alice), savedNumbers = index.value),
+                recentsUiState = RecentsUiState(
+                    loading = false, query = "Ali", entries = listOf(GroupedCallLogEntry(call)),
+                ),
+                onCall = {}, onRequestPermissions = {},
+            )
+        }
+        val web = composeRule.onNodeWithContentDescription("Search the web")
+        web.performScrollTo().assertIsDisplayed()
+        composeRule.runOnIdle { index.value = null }
+        composeRule.onNodeWithText("Alice").assertIsDisplayed()
+        composeRule.onNodeWithText("Alice Work").assertIsDisplayed()
+        web.assertDoesNotExist()
+        composeRule.runOnIdle { index.value = SavedNumbers(listOf(alice)) }
+        web.assertIsDisplayed()
     }
 }

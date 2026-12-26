@@ -300,7 +300,7 @@
     <string name="ark_calls_mic_permission_button">Разрешить микрофон</string>
     <string name="ark_calls_notifications_permission">Без разрешения на уведомления входящие интернет-вызовы не будут сопровождаться звонком.</string>
     <string name="ark_calls_notifications_permission_button">Разрешить уведомления</string>
-    <string name="ark_calls_fsi_permission">Чтобы звонить на заблокированном экране, ARK-телефону нужно разрешение на полноэкранные уведомления.</string>
+    <string name="ark_calls_fsi_permission">Разрешите полноэкранные уведомления, чтобы входящие вызовы ARK автоматически открывались на экране блокировки.</string>
     <string name="ark_calls_fsi_permission_button">Открыть настройки</string>
     <string name="ark_call_end_rejected">Вызов отклонён</string>
     <string name="ark_call_end_connection_lost">Соединение интернет-вызова потеряно</string>
@@ -415,4 +415,11 @@
     <string name="template_chat">Открыть чат</string>
     <string name="dialpad_sms_role">Чтобы написать сообщение, выберите ARK Phone как приложение для SMS по умолчанию.</string>
     <string name="dialpad_sms_failed">Не удалось открыть переписку.</string>
+    <string name="settings_answer_on_speaker_title">Ответ по громкой связи</string>
+    <string name="settings_answer_on_speaker_description">Включать громкую связь при ответе, если нет доступной гарнитуры или устройства Bluetooth.</string>
+    <string name="search_number_web">Искать в интернете</string>
+    <string name="search_number_question">Искать %1$s в интернете? Браузер или поисковое приложение отправит номер своей поисковой системе.</string>
+    <string name="clipboard_paste_number">Вставить номер</string>
+    <string name="clipboard_dismiss">Скрыть подсказку из буфера обмена</string>
+    <string name="clipboard_no_number">В буфере обмена нет номера телефона</string>
 </resources>

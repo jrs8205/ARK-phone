@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip.telecom
 
+import org.jarsi.arkphone.telecom.SpeakerRoutes
 import android.content.Context
 import android.net.Uri
 import android.telecom.DisconnectCause
@@ -53,6 +54,7 @@ class CoreTelecomRegistrar @Inject constructor(
         handle: VoipCallHandle,
         onSystemAnswer: () -> Unit,
         onSystemDisconnect: () -> Unit,
+        onRoutes: (SpeakerRoutes) -> Unit,
         onFailed: () -> Unit,
     ): Boolean = try {
         if (!registered) {
@@ -74,6 +76,7 @@ class CoreTelecomRegistrar @Inject constructor(
             callCapabilities = 0,
         )
         currentId = handle.id
+        controlScope = null
         // remove() clears the pending stash only when it still owns the
         // call; a mismatch on a torn-down path can leave a previous call's
         // answer or route choice behind, and replaying either into this
@@ -96,10 +99,25 @@ class CoreTelecomRegistrar @Inject constructor(
                     onSetActive = { },
                     onSetInactive = { },
                 ) {
+                    if (currentId != handle.id) return@addCall
                     controlScope = this
                     endpointJob = scope.launch {
+                        var current: Int? = null
+                        fun report() {
+                            val route = current ?: return
+                            if (endpoints.isNotEmpty()) onRoutes(SpeakerRoutes.ark(route, endpoints.map { it.type }))
+                        }
+                        launch {
+                            currentCallEndpoint.collect {
+                                if (currentId != handle.id) return@collect
+                                current = it.type
+                                report()
+                            }
+                        }
                         availableEndpoints.collect {
+                            if (currentId != handle.id) return@collect
                             endpoints = it
+                            report()
                             // The endpoint the user already asked for may
                             // only now exist; apply the remembered choice.
                             replayPendingSpeaker(handle.id)
@@ -162,6 +180,19 @@ class CoreTelecomRegistrar @Inject constructor(
         }
         pendingSpeaker = null
         scope.launch { runCatching { control.requestEndpointChange(target) } }
+    }
+
+    override fun requestAutomaticSpeaker(id: String) {
+        if (currentId != id || pendingSpeaker != null) return
+        val control = controlScope ?: return
+        val target = endpointFor(true) ?: return
+        scope.launch {
+            if (currentId == id && target in endpoints && endpoints.all {
+                    it.type == CallEndpointCompat.TYPE_EARPIECE || it.type == CallEndpointCompat.TYPE_SPEAKER
+                }) {
+                runCatching { control.requestEndpointChange(target) }
+            }
+        }
     }
 
     private fun endpointFor(speakerOn: Boolean): CallEndpointCompat? {

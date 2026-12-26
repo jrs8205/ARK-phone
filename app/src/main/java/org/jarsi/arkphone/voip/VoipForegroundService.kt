@@ -10,6 +10,7 @@ import android.os.IBinder
 import dagger.hilt.android.AndroidEntryPoint
 import org.jarsi.arkphone.telecom.CallController
 import org.jarsi.arkphone.telecom.CallNotifications
+import org.jarsi.arkphone.telecom.isOffHook
 import javax.inject.Inject
 
 /** Keeps the mic and the WebRTC connection alive while an ARK call is active. */
@@ -21,7 +22,7 @@ class VoipForegroundService : Service() {
     @Inject lateinit var callController: CallController
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val info = callController.calls.value.firstOrNull()
+        val info = callController.calls.value.firstOrNull { it.viaArkCall && it.status.isOffHook }
         val notification = callNotifications.buildOngoingCall(info)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(

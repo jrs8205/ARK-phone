@@ -38,6 +38,7 @@ class SettingsContentTest {
         speechStatus: SpeechStatus = SpeechStatus.READY,
         onModeChanged: (AnnounceMode) -> Unit = {},
         onIntervalChanged: (Int) -> Unit = {},
+        onSpeakerChanged: (Boolean) -> Unit = {},
         onWhatsAppChanged: (Boolean) -> Unit = {},
         onGrantNotificationAccess: () -> Unit = {},
         onOpenSimInfo: () -> Unit = {},
@@ -56,6 +57,7 @@ class SettingsContentTest {
                 speechStatus = speechStatus,
                 onAnnounceModeChanged = onModeChanged,
                 onAnnounceIntervalChanged = onIntervalChanged,
+                onAnswerOnSpeakerChanged = onSpeakerChanged,
                 onAnnounceWhatsAppChanged = onWhatsAppChanged,
                 onGrantNotificationAccess = onGrantNotificationAccess,
                 onOpenSimInfo = onOpenSimInfo,
@@ -231,5 +233,12 @@ class SettingsContentTest {
     fun theVersionIsShownAtTheBottom() {
         setContent(versionName = "1.17")
         composeRule.onNodeWithText("1.17", substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun answerOnSpeakerToggleIsIndependentOfAnnouncements() {
+        var enabled = false
+        setContent(onSpeakerChanged = { enabled = it })
+        composeRule.onNodeWithText("Answer on speaker").performScrollTo().performClick()
+        assertTrue(enabled)
     }
 }

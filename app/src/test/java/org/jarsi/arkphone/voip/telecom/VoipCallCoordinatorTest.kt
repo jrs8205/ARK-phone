@@ -61,15 +61,20 @@ class VoipCallCoordinatorTest {
         var lastAnswer: (() -> Unit)? = null
         var lastDisconnect: (() -> Unit)? = null
         var lastFailed: (() -> Unit)? = null
+        lateinit var report: (org.jarsi.arkphone.telecom.SpeakerRoutes) -> Unit
+        val automatic = mutableListOf<String>()
+        override fun requestAutomaticSpeaker(id: String) { automatic += id }
         /** Refuses inside add() itself, as Main.immediate lets addCall do. */
         var failInline = false
         override fun add(
             handle: VoipCallHandle,
             onSystemAnswer: () -> Unit,
             onSystemDisconnect: () -> Unit,
+            onRoutes: (org.jarsi.arkphone.telecom.SpeakerRoutes) -> Unit,
             onFailed: () -> Unit,
         ): Boolean {
             if (!accepts) return false
+            report = onRoutes
             added += handle.id
             lastAnswer = onSystemAnswer
             lastDisconnect = onSystemDisconnect
@@ -118,7 +123,8 @@ class VoipCallCoordinatorTest {
             audioController = controller
         }
         override fun detachAudioControls() { audioController = null }
-        override fun audioStateChanged(muted: Boolean, speakerOn: Boolean) {
+        override fun routesChanged(id: String, routes: org.jarsi.arkphone.telecom.SpeakerRoutes) = Unit
+        override fun audioStateChanged(muted: Boolean, speakerOn: Boolean, earpiece: Boolean) {
             events += "audio muted=$muted speaker=$speakerOn"
         }
     }
@@ -404,7 +410,7 @@ class VoipCallCoordinatorTest {
         // the call and frees the one-call slot.
         session.moveTo(VoipCallState.Ended("local-hangup"))
         runCurrent()
-        assertEquals(listOf("voip-in-ARK-BBBB-BBBB"), telecom.removed)
+        assertEquals(listOf(telecom.added.single()), telecom.removed)
     }
 
     @Test
@@ -429,7 +435,7 @@ class VoipCallCoordinatorTest {
         runCurrent()
         assertTrue(fellBack)
         assertFalse(session.calls.contains("placeCall"))
-        assertEquals(listOf("voip-out-ARK-BBBB-BBBB"), telecom.removed)
+        assertEquals(listOf(telecom.added.single()), telecom.removed)
     }
 
     @Test
@@ -535,7 +541,7 @@ class VoipCallCoordinatorTest {
         assertTrue(ui.events.contains("showIncoming"))
         assertTrue(ui.events.contains("added"))
         assertTrue(ui.events.contains("openCallScreen"))
-        assertEquals(listOf("voip-in-ARK-BBBB-BBBB"), telecom.added)
+        assertEquals(listOf(ui.lastHandle!!.id), telecom.added)
     }
 
     @Test
@@ -776,7 +782,7 @@ class VoipCallCoordinatorTest {
         coordinator.onIncoming(IncomingArkCall("ARK-BBBB-BBBB", "v=0"))
         runCurrent()
         ui.lastHandle!!.answer()
-        assertEquals(listOf("voip-in-ARK-BBBB-BBBB"), telecom.answered)
+        assertEquals(listOf(ui.lastHandle!!.id), telecom.answered)
         assertEquals(listOf("notifyRinging", "answer"), session.calls)
         // The ringtone dies with the answer, not with the media connecting.
         assertTrue(ui.events.contains("silenceRinging"))
@@ -802,7 +808,7 @@ class VoipCallCoordinatorTest {
         audio.applyMuted(true)
         assertFalse(session.micOn)
         audio.applyRoute(true)
-        assertEquals(listOf("voip-in-ARK-BBBB-BBBB" to true), telecom.speakerRequests)
+        assertEquals(listOf(ui.lastHandle!!.id to true), telecom.speakerRequests)
         session.moveTo(VoipCallState.Ended("peer-hangup"))
         runCurrent()
         assertTrue(ui.audioController == null)
@@ -962,5 +968,41 @@ class VoipCallCoordinatorTest {
         coordinator.onIncoming(IncomingArkCall("ARK-BBBB-BBBB", "v=0"))
         runCurrent()
         assertEquals(2, telecom.added.size)
+        assertEquals(2, telecom.added.distinct().size)
+    }
+
+    @Test fun losingTheMicrophoneDuringARingNeverAnswersSilently() = runTest {
+        var granted = true
+        val coordinator = coordinator(backgroundScope, FakeReach(true), hasMic = { granted })
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        granted = false
+        ui.lastHandle!!.answer()
+        telecom.lastAnswer!!.invoke()
+        assertTrue(telecom.answered.isEmpty())
+        assertFalse("answer" in session.calls)
+    }
+
+    @Test fun automaticSpeakerNeedsTelecomConfirmationAndNeverQueuesAManualChoice() = runTest {
+        val coordinator = coordinator(backgroundScope, FakeReach(reachable = true))
+        coordinator.onIncoming(IncomingArkCall("ARK-BBBB-BBBB", "v=0"))
+        runCurrent()
+        ui.lastHandle!!.answer()
+        session.moveTo(VoipCallState.InCall)
+        runCurrent()
+        val ear = androidx.core.telecom.CallEndpointCompat.TYPE_EARPIECE
+        val speaker = androidx.core.telecom.CallEndpointCompat.TYPE_SPEAKER
+        val local = listOf(ear, speaker)
+        telecom.report(org.jarsi.arkphone.telecom.SpeakerRoutes.ark(ear, local))
+        ui.audioController!!.requestAutomaticSpeaker()
+        assertEquals(listOf(ui.lastHandle!!.id), telecom.automatic)
+        assertTrue(telecom.speakerRequests.isEmpty())
+        assertFalse(ui.events.any { it.contains("speaker=true") })
+        telecom.report(org.jarsi.arkphone.telecom.SpeakerRoutes.ark(speaker, local))
+        assertTrue(ui.events.contains("audio muted=false speaker=true"))
+        ui.audioController!!.applyMuted(true)
+        assertTrue(ui.events.contains("audio muted=true speaker=true"))
+        session.moveTo(VoipCallState.Ended("peer-hangup"))
+        runCurrent()
     }
 }
