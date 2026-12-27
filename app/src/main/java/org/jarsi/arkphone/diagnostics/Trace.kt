@@ -2,6 +2,7 @@ package org.jarsi.arkphone.diagnostics
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import org.jarsi.arkphone.telecom.RingPlan
 import org.jarsi.arkphone.voip.SignalingMessage
 import org.jarsi.arkphone.voip.VoipCallState
 
@@ -19,6 +20,18 @@ internal interface Fields {
     fun channel(value: String?)
     fun frameType(value: String?)
     fun failure(error: Throwable, stack: Boolean = false)
+}
+
+internal fun Fields.ringDecision(filter: Int, plan: RingPlan, channelId: String) {
+    num(K.filter, filter)
+    choice(K.announce, plan.announceMode)
+    flag(K.willSpeak, plan.willSpeak)
+    channel(channelId)
+    choice(K.path, plan.path)
+    flag(K.silent, plan.silentRing)
+    flag(K.system, plan.system)
+    flag(K.sound, plan.sound)
+    flag(K.vibrate, plan.vibrate)
 }
 
 internal fun Fields.frame(message: SignalingMessage) {
@@ -135,11 +148,11 @@ internal enum class K {
     foreground, fullScreen, fullScreenAccess, generation, handle, held, hidden, high, http, id, idle,
     importance, interactive, interrupted, intervalSeconds, keep, linked, listeners, locked, marker, matched,
     matches, microphone, missed, mode, muted, notificationVolume, notifications, notifyPeer, offsetMs, ok,
-    online, originalPriority, pending, posted, powerSave, precisionMs, prefixes, prepared, previousPid,
+    online, originalPriority, path, pending, posted, powerSave, precisionMs, prefixes, prepared, previousPid,
     priority, promoted, query, queued, quiet, reachable, ready, receivedMs, registered, remaining,
     remainingMs, repeatAllowed, repeatMinutes, request, restricted, reused, ringVolume, ringer, ringing,
     rings, route, routes, rttMs, running, runningCalls, schedule, sdk, sentMs, serverMs, session, signal,
     silent, simLimited, socket, sound, speaker, standbyBucket, startComponent, startElapsed, startId,
     startReason, started, state, suppressed, system, technicalEnds, timeoutMs, transport, ttl, uncertaintyMs,
-    unknown, update, validated, versionCode, vibrate, visible, vpn, waiting, waking, whatsApp, wifi,
+    unknown, update, validated, versionCode, vibrate, visible, vpn, waiting, waking, whatsApp, wifi, willSpeak,
 }

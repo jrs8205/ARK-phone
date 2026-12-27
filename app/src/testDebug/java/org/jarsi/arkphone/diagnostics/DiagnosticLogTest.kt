@@ -1,11 +1,15 @@
 package org.jarsi.arkphone.diagnostics
 
+import android.app.NotificationManager
+import android.media.AudioManager
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 import kotlinx.serialization.json.*
+import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.telecom.incomingRingPlan
 import org.jarsi.arkphone.voip.SignalingMessage
 import org.jarsi.arkphone.voip.VoipCallState
 import org.junit.Assert.*
@@ -29,6 +33,23 @@ class DiagnosticLogTest {
         record(E.app_start) { evaluated = true }
         assertFalse(evaluated)
         assertFalse(dir.exists())
+    }
+
+    @Test fun ringPlanRecordsTheRequestedModeAndTheActualDecisionSeparately() {
+        val filter = NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        val plan = incomingRingPlan(filter, false, AudioManager.RINGER_MODE_NORMAL, 5, true, AnnounceMode.VOICE_ONLY)
+        val line = Entry(E.ring_plan).apply {
+            ringDecision(filter, plan, "incoming_calls_ark_v2")
+        }.line(1, 123, 14, 23, 8)
+        val row = Json.parseToJsonElement(line).jsonObject
+        assertEquals(filter, row.getValue("filter").jsonPrimitive.int)
+        assertEquals("VOICE_ONLY", row.getValue("announce").jsonPrimitive.content)
+        assertEquals("SYSTEM", row.getValue("path").jsonPrimitive.content)
+        assertEquals("incoming_calls_ark_v2", row.getValue("channel").jsonPrimitive.content)
+        assertTrue(row.getValue("system").jsonPrimitive.boolean)
+        for (key in listOf("willSpeak", "silent", "sound", "vibrate")) {
+            assertFalse(key, row.getValue(key).jsonPrimitive.boolean)
+        }
     }
 
     @Test fun sensitiveFieldsNeverReachEitherSink() {

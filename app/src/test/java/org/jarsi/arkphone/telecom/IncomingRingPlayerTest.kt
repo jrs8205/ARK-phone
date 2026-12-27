@@ -2,6 +2,7 @@ package org.jarsi.arkphone.telecom
 
 import android.app.NotificationManager
 import android.media.AudioManager
+import org.jarsi.arkphone.data.model.AnnounceMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,34 +38,51 @@ class IncomingRingPlayerTest {
         mode: Int = AudioManager.RINGER_MODE_NORMAL,
         volume: Int = 5,
         vibrateForCalls: Boolean = true,
-        voiceOnly: Boolean = false,
+        announceMode: AnnounceMode = AnnounceMode.OFF,
         filter: Int = NotificationManager.INTERRUPTION_FILTER_ALL,
         inCall: Boolean = false,
-    ) = incomingRingPlan(filter, inCall, mode, volume, vibrateForCalls, voiceOnly)
+    ) = incomingRingPlan(filter, inCall, mode, volume, vibrateForCalls, announceMode)
 
     @Test fun ownRingFollowsModeVolumeVibrationAndVoiceOnly() {
-        assertEquals(RingPlan(false, true, true), plan())
-        assertEquals(RingPlan(false, true, false), plan(vibrateForCalls = false))
-        assertEquals(RingPlan(false, false, true), plan(volume = 0))
-        assertEquals(RingPlan(false, false, true), plan(voiceOnly = true))
-        assertEquals(RingPlan(false, false, true),
+        assertEquals(RingPlan(RingPath.APP, true, true), plan())
+        assertEquals(RingPlan(RingPath.APP, true, false), plan(vibrateForCalls = false))
+        assertEquals(RingPlan(RingPath.APP, false, true), plan(volume = 0))
+        val voice = plan(announceMode = AnnounceMode.VOICE_ONLY)
+        assertTrue(voice.willSpeak && voice.vibrate)
+        assertFalse(voice.sound)
+        assertEquals(RingPlan(RingPath.APP, false, true),
             plan(AudioManager.RINGER_MODE_VIBRATE, vibrateForCalls = false))
-        assertEquals(RingPlan(false, false, false), plan(AudioManager.RINGER_MODE_SILENT))
-        assertEquals(RingPlan(false, false, false), plan(voiceOnly = true, vibrateForCalls = false))
+        assertEquals(RingPlan(RingPath.APP, false, false), plan(AudioManager.RINGER_MODE_SILENT))
+        val voiceWithoutVibration = plan(announceMode = AnnounceMode.VOICE_ONLY, vibrateForCalls = false)
+        assertTrue(voiceWithoutVibration.willSpeak)
+        assertFalse(voiceWithoutVibration.sound || voiceWithoutVibration.vibrate)
     }
 
     @Test fun everyRestrictedOrUnknownFilterAndCallWaitingLeaveThePlayerIdle() {
-        val system = RingPlan(true, false, false)
+        val system = RingPlan(RingPath.SYSTEM, false, false)
         for (filter in listOf(NotificationManager.INTERRUPTION_FILTER_PRIORITY,
             NotificationManager.INTERRUPTION_FILTER_ALARMS, NotificationManager.INTERRUPTION_FILTER_NONE,
             NotificationManager.INTERRUPTION_FILTER_UNKNOWN)) {
             assertEquals(system, plan(filter = filter))
-            assertEquals(system, plan(filter = filter, voiceOnly = true))
+            assertEquals(system.copy(announceMode = AnnounceMode.VOICE_ONLY),
+                plan(filter = filter, announceMode = AnnounceMode.VOICE_ONLY))
         }
-        assertEquals(system, plan(inCall = true))
+        assertEquals(system.copy(path = RingPath.IN_CALL), plan(inCall = true))
         player.start("waiting", system)
         assertTrue(output.events.isEmpty())
         assertTrue(output.ready.isEmpty())
+    }
+
+    @Test fun silentAndVibrateModesNeverPromiseSpeechOrSelectTheVoiceOnlyChannel() {
+        for (mode in listOf(AudioManager.RINGER_MODE_SILENT, AudioManager.RINGER_MODE_VIBRATE)) {
+            for (announce in AnnounceMode.entries) for (inCall in listOf(false, true)) {
+                val ring = plan(mode, announceMode = announce, inCall = inCall)
+                assertFalse(ring.willSpeak)
+                assertFalse(ring.silentRing)
+                assertFalse(ring.sound)
+                assertEquals(!inCall && mode == AudioManager.RINGER_MODE_VIBRATE, ring.vibrate)
+            }
+        }
     }
 
     @Test fun aBlockedOrNotYetAdmittedCarrierCanOnlyRememberSilence() {
@@ -133,7 +151,7 @@ class IncomingRingPlayerTest {
     }
 
     @Test fun voiceOnlyVibratesUntilStopWithoutLoadingAnyRingtone() {
-        player.start("a", plan(voiceOnly = true))
+        player.start("a", plan(announceMode = AnnounceMode.VOICE_ONLY))
         player.stop("a")
         assertEquals(listOf("vibrate", "cancel"), output.events)
         assertTrue(output.ready.isEmpty())

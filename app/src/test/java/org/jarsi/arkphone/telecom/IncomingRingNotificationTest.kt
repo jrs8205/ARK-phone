@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.testing.FakeVoipCallGateway
 import org.jarsi.arkphone.ui.incall.InCallActivity
 import org.junit.Assert.*
@@ -233,7 +234,7 @@ class IncomingRingNotificationTest {
         notices.showIncomingCall(call.copy(viaArkCall = true))
         assertDisplay(NotificationManager.IMPORTANCE_DEFAULT, false)
         notices.clear()
-        notices.showIncomingCall(call.copy(id = "two", viaArkCall = true), silentRing = true, arkBanner = true)
+        notices.showIncomingCall(call.copy(id = "two", viaArkCall = true), announceMode = AnnounceMode.VOICE_ONLY, arkBanner = true)
         assertDisplay(NotificationManager.IMPORTANCE_HIGH, true)
         assertEquals(1, output.ready.size)
         assertEquals(listOf("vibrate", "cancel", "vibrate"), output.events)
@@ -252,22 +253,98 @@ class IncomingRingNotificationTest {
         assertEquals(Notification.CATEGORY_CALL, n.category)
     }
 
-    @Test fun dndRetainsPersonInsistenceAndBothOldChannels() {
-        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-        for (ark in listOf(false, true)) {
+    private val filters = listOf(
+        NotificationManager.INTERRUPTION_FILTER_ALL,
+        NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+        NotificationManager.INTERRUPTION_FILTER_NONE,
+        NotificationManager.INTERRUPTION_FILTER_ALARMS,
+        NotificationManager.INTERRUPTION_FILTER_UNKNOWN,
+    )
+
+    @Test fun everyFilterAndAnnouncementUsesOneRingPathForCarrierAndLockedArk() {
+        keyguard.setKeyguardLocked(true)
+        for (filter in filters) for (mode in AnnounceMode.entries) for (ark in listOf(false, true)) {
+            val case = "filter=$filter mode=$mode ark=$ark"
+            manager.setInterruptionFilter(filter)
             val info = call.copy(viaArkCall = ark)
-            notices.showIncomingCall(info, arkBanner = ark)
+            val system = filter != NotificationManager.INTERRUPTION_FILTER_ALL
+            val tone = !system && mode != AnnounceMode.VOICE_ONLY
+            val prepared = output.ready.size
+            val before = output.events.size
+            val plan = requireNotNull(notices.showIncomingCall(info, announceMode = mode))
+            assertEquals(case, if (system) RingPath.SYSTEM else RingPath.APP, plan.path)
+            assertEquals(case, mode, plan.announceMode)
+            assertEquals(case, !system && mode != AnnounceMode.OFF, plan.willSpeak)
+            assertEquals(case, !system && mode == AnnounceMode.VOICE_ONLY, plan.silentRing)
             val n = current()
-            assertEquals(if (ark) CallNotifications.CHANNEL_INCOMING_ARK else CallNotifications.CHANNEL_INCOMING,
-                n.channelId)
-            assertTrue(n.flags and Notification.FLAG_INSISTENT != 0)
-            assertEquals("tel:123", n.extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST,
+            val channel = manager.getNotificationChannel(n.channelId)
+            val expected = when {
+                system && ark -> CallNotifications.CHANNEL_INCOMING_ARK
+                system -> CallNotifications.CHANNEL_INCOMING
+                ark -> CallNotifications.CHANNEL_DISPLAY_ARK
+                else -> CallNotifications.CHANNEL_DISPLAY
+            }
+            assertEquals(case, expected, n.channelId)
+            assertEquals(case, system, channel.sound != null)
+            assertEquals(case, system, channel.shouldVibrate())
+            assertEquals(case, system, n.flags and Notification.FLAG_INSISTENT != 0)
+            assertEquals(case, if (ark) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT,
+                channel.importance)
+            assertEquals(case, ark, n.fullScreenIntent != null)
+            assertEquals(case, Notification.CATEGORY_CALL, n.category)
+            assertEquals(case, "tel:123", n.extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST,
                 android.app.Person::class.java)!!.single().uri)
+            assertEquals(case, if (tone) 1 else 0, output.ready.size - prepared)
+            if (tone) output.complete(prepared)
+            val effects = buildList {
+                if (!system) add("vibrate")
+                if (tone) add("start $prepared")
+            }
+            assertEquals(case, effects, output.events.drop(before))
+            notices.silenceRinging(info)
+            val quiet = current()
+            assertEquals(case, CallNotifications.CHANNEL_INCOMING_SILENCED, quiet.channelId)
+            assertNull(case, quiet.fullScreenIntent)
+            assertEquals(case, 0, quiet.flags and Notification.FLAG_INSISTENT)
+            assertTrue(case, quiet.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertEquals(case, n.actions.map { it.actionIntent }, quiet.actions.map { it.actionIntent })
             notices.clear()
-            notices.showIncomingCall(info, silentRing = true, arkBanner = ark)
-            val voice = manager.getNotificationChannel(current().channelId)
-            assertNull(voice.sound)
-            assertTrue(voice.shouldVibrate())
+        }
+    }
+
+    @Test fun newArkChannelsDoNotAskToBypassDnd() {
+        for (id in listOf(CallNotifications.CHANNEL_INCOMING_ARK, CallNotifications.CHANNEL_INCOMING_ARK_SILENT)) {
+            assertFalse(id, manager.getNotificationChannel(id).canBypassDnd())
+        }
+    }
+
+    @Test fun existingArkChannelChoicesSurviveSetupAndDnd() {
+        val id = CallNotifications.CHANNEL_INCOMING_ARK
+        val channel = manager.getNotificationChannel(id)
+        manager.deleteNotificationChannel(id)
+        channel.setBypassDnd(true)
+        channel.setSound(null, null)
+        channel.enableVibration(false)
+        manager.createNotificationChannel(channel)
+        notices.ensureChannels()
+        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        notices.showIncomingCall(call.copy(viaArkCall = true), arkBanner = true)
+        val actual = manager.getNotificationChannel(current().channelId)
+        assertEquals(id, actual.id)
+        assertTrue(actual.canBypassDnd())
+        assertNull(actual.sound)
+        assertFalse(actual.shouldVibrate())
+        assertTrue(output.ready.isEmpty())
+        assertTrue(output.events.isEmpty())
+        notices.clear()
+    }
+
+    @Test fun waitingBeforeCallAudioIsReadyCannotStartAFullRingtoneEvenInDnd() {
+        for (filter in filters) for (ark in listOf(false, true)) {
+            manager.setInterruptionFilter(filter)
+            val plan = notices.showIncomingCall(call.copy(viaArkCall = ark), waiting = true, arkBanner = ark)
+            assertEquals(RingPath.WAITING, plan?.path)
+            assertDisplay(if (ark) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT, ark)
             notices.clear()
         }
         assertTrue(output.events.isEmpty())
@@ -275,12 +352,26 @@ class IncomingRingNotificationTest {
     }
 
     @Test fun waitingUsesThePlatformsInCallCueAndNeverOurFullRing() {
-        audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        notices.showIncomingCall(call)
-        assertEquals(CallNotifications.CHANNEL_INCOMING, current().channelId)
+        for (audioMode in listOf(AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)) {
+            audio.mode = audioMode
+            for (filter in filters) for (mode in AnnounceMode.entries) for (ark in listOf(false, true)) {
+                manager.setInterruptionFilter(filter)
+                val plan = notices.showIncomingCall(call.copy(viaArkCall = ark), announceMode = mode,
+                    waiting = true, arkBanner = ark)
+                assertEquals(RingPath.IN_CALL, plan?.path)
+                val silent = filter == NotificationManager.INTERRUPTION_FILTER_ALL && mode == AnnounceMode.VOICE_ONLY
+                val channel = when {
+                    ark && silent -> CallNotifications.CHANNEL_INCOMING_ARK_SILENT
+                    ark -> CallNotifications.CHANNEL_INCOMING_ARK
+                    silent -> CallNotifications.CHANNEL_INCOMING_SILENT
+                    else -> CallNotifications.CHANNEL_INCOMING
+                }
+                assertEquals(channel, current().channelId)
+                notices.clear()
+            }
+        }
         assertTrue(output.events.isEmpty())
         assertTrue(output.ready.isEmpty())
-        notices.clear()
     }
 
     @Test fun whileCallAudioIsStillConnectingAWaitingCallCannotLoopOrVibrate() {

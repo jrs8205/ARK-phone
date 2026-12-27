@@ -1,12 +1,25 @@
 package org.jarsi.arkphone.telecom
 
-import org.jarsi.arkphone.diagnostics.*
 import android.app.NotificationManager
 import android.media.AudioManager
+import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.diagnostics.*
 
-/** The system owns DND filtering and the short in-call cue. In all other
- * cases the notification is only the visible surface, even on older phones. */
-internal data class RingPlan(val system: Boolean, val sound: Boolean, val vibrate: Boolean)
+/** Android filters SYSTEM rings and substitutes the short IN_CALL cue.
+ * WAITING covers the gap before call audio is active. Only APP owns a player. */
+internal enum class RingPath { APP, SYSTEM, IN_CALL, WAITING }
+
+internal data class RingPlan(
+    val path: RingPath,
+    private val canPlayTone: Boolean,
+    val vibrate: Boolean,
+    val announceMode: AnnounceMode = AnnounceMode.OFF,
+    val willSpeak: Boolean = false,
+) {
+    val system get() = path == RingPath.SYSTEM || path == RingPath.IN_CALL
+    val silentRing get() = willSpeak && announceMode == AnnounceMode.VOICE_ONLY
+    val sound get() = canPlayTone && !silentRing
+}
 
 internal fun incomingRingPlan(
     filter: Int,
@@ -14,20 +27,24 @@ internal fun incomingRingPlan(
     mode: Int,
     ringVolume: Int,
     vibrateForCalls: Boolean,
-    voiceOnly: Boolean,
+    announceMode: AnnounceMode,
     waiting: Boolean = false,
 ): RingPlan {
-    if (filter != NotificationManager.INTERRUPTION_FILTER_ALL || inCall) {
-        return RingPlan(system = true, sound = false, vibrate = false)
+    val path = when {
+        inCall -> RingPath.IN_CALL
+        // A sounding channel could play a full ringtone before the audio mode switches.
+        waiting -> RingPath.WAITING
+        filter != NotificationManager.INTERRUPTION_FILTER_ALL -> RingPath.SYSTEM
+        else -> RingPath.APP
     }
-    // A second call can arrive before Android switches audio mode. Until
-    // then a sound channel could play a full ringtone instead of a short cue.
-    if (waiting) return RingPlan(system = false, sound = false, vibrate = false)
     val normal = mode == AudioManager.RINGER_MODE_NORMAL
+    val speak = announceMode != AnnounceMode.OFF && canAnnounce(mode, filter)
     return RingPlan(
-        system = false,
-        sound = normal && ringVolume > 0 && !voiceOnly,
-        vibrate = mode == AudioManager.RINGER_MODE_VIBRATE || (normal && vibrateForCalls),
+        path = path,
+        canPlayTone = path == RingPath.APP && normal && ringVolume > 0,
+        vibrate = path == RingPath.APP && (mode == AudioManager.RINGER_MODE_VIBRATE || (normal && vibrateForCalls)),
+        announceMode = announceMode,
+        willSpeak = speak,
     )
 }
 

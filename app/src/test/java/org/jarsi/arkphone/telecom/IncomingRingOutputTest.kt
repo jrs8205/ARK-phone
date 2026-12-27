@@ -36,7 +36,7 @@ class IncomingRingOutputTest {
         ShadowMediaPlayer.setCreateListener { player, _ -> created = player }
         val output = AndroidRingOutput(context, this, StandardTestDispatcher(testScheduler))
         val ring = IncomingRingPlayer(output)
-        ring.start("a", RingPlan(false, true, true))
+        ring.start("a", RingPlan(RingPath.APP, true, true))
         testScheduler.runCurrent()
         val player = requireNotNull(created)
         assertTrue(player.isPlaying)
@@ -67,7 +67,7 @@ class IncomingRingOutputTest {
         var created: MediaPlayer? = null
         ShadowMediaPlayer.setCreateListener { player, _ -> created = player }
         val ring = IncomingRingPlayer(AndroidRingOutput(context, this, StandardTestDispatcher(testScheduler)))
-        ring.start("a", RingPlan(false, true, false))
+        ring.start("a", RingPlan(RingPath.APP, true, false))
         testScheduler.runCurrent()
         val player = requireNotNull(created)
         assertTrue(player.isPlaying)

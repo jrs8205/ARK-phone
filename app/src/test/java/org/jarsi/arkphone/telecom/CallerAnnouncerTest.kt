@@ -2,8 +2,10 @@ package org.jarsi.arkphone.telecom
 
 import android.app.Application
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.Person
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Looper
 import android.os.PowerManager
 import org.robolectric.Shadows.shadowOf
@@ -25,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
 class CallerAnnouncerTest {
@@ -40,6 +43,11 @@ class CallerAnnouncerTest {
 
     private fun ringingCall(name: String? = "Alice", number: String? = "0401234567") =
         CallInfo("call-1", number, name, CallStatus.RINGING, null)
+
+    private fun ring(
+        mode: AnnounceMode = AnnounceMode.WITH_RINGTONE,
+        filter: Int = NotificationManager.INTERRUPTION_FILTER_ALL,
+    ) = incomingRingPlan(filter, false, AudioManager.RINGER_MODE_NORMAL, 5, true, mode)
 
     private fun TestScope.announcer(
         speech: FakeSpeechEngine,
@@ -67,7 +75,7 @@ class CallerAnnouncerTest {
     @Test
     fun withRingtoneSpeaksExactlyTwice() = runTest {
         val speech = FakeSpeechEngine()
-        announcer(speech).onRinging(ringingCall())
+        announcer(speech).onRinging(ringingCall(), ring(), 4)
         runCurrent()
         assertEquals(listOf("Alice is calling"), speech.spoken)
         advanceTimeBy(CallerAnnouncer.REPEAT_DELAY_MILLIS)
@@ -81,8 +89,9 @@ class CallerAnnouncerTest {
     @Test
     fun voiceOnlyRepeatsAtTheConfiguredInterval() = runTest {
         val speech = FakeSpeechEngine()
-        val announcer = announcer(speech, mode = AnnounceMode.VOICE_ONLY, intervalSeconds = 5)
-        announcer.onRinging(ringingCall())
+        // The repository and live gate now disagree with the posted ring.
+        val announcer = announcer(speech, mode = AnnounceMode.OFF, gate = false)
+        announcer.onRinging(ringingCall(), ring(AnnounceMode.VOICE_ONLY), 5)
         runCurrent()
         assertEquals(1, speech.spoken.size)
         advanceTimeBy(5_000)
@@ -99,8 +108,8 @@ class CallerAnnouncerTest {
     @Test
     fun voiceOnlyStopsWhenRingingStops() = runTest {
         val speech = FakeSpeechEngine()
-        val announcer = announcer(speech, mode = AnnounceMode.VOICE_ONLY, intervalSeconds = 4)
-        announcer.onRinging(ringingCall())
+        val announcer = announcer(speech)
+        announcer.onRinging(ringingCall(), ring(AnnounceMode.VOICE_ONLY), 4)
         runCurrent()
         announcer.onRingingStopped("call-1")
         advanceTimeBy(60_000)
@@ -112,25 +121,52 @@ class CallerAnnouncerTest {
     @Test
     fun offSpeaksNothing() = runTest {
         val speech = FakeSpeechEngine()
-        announcer(speech, mode = AnnounceMode.OFF).onRinging(ringingCall())
+        announcer(speech).onRinging(ringingCall(), ring(AnnounceMode.OFF), 4)
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(0, speech.spoken.size)
     }
 
     @Test
-    fun silentOrDndModeSpeaksNothing() = runTest {
+    fun aRestrictedRingSpeaksNothing() = runTest {
         val speech = FakeSpeechEngine()
-        announcer(speech, gate = false).onRinging(ringingCall())
+        announcer(speech).onRinging(ringingCall(), ring(filter = NotificationManager.INTERRUPTION_FILTER_NONE), 4)
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(0, speech.spoken.size)
+    }
+
+    @Test
+    fun aRefusedRingCannotGainSpeechWhileDispatchIsPending() = runTest {
+        val speech = FakeSpeechEngine()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        shadowOf(manager).setNotificationPolicyAccessGranted(true)
+        manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        val announcer = CallerAnnouncer(context,
+            FakeSettingsRepository(Settings(announceMode = AnnounceMode.VOICE_ONLY)),
+            FakeContactsRepository(), speech, AndroidAnnounceGate(context), backgroundScope, RingingScreenOff(context))
+        context.getSystemService(AudioManager::class.java).ringerMode = AudioManager.RINGER_MODE_NORMAL
+        val notices = CallNotifications(context, IncomingRingPlayer(RecordingRingOutput())) {
+            java.util.Optional.empty()
+        }
+        notices.ensureChannels()
+        val info = ringingCall()
+        val plan = notices.showIncomingCall(info, announceMode = AnnounceMode.VOICE_ONLY) { notification ->
+            assertEquals(CallNotifications.CHANNEL_INCOMING, notification.channelId)
+            manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        }
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, manager.currentInterruptionFilter)
+        announcer.onRinging(info, requireNotNull(plan), 4)
+        runCurrent()
+        announcer.onRingingStopped(info.id)
+        notices.clear()
+        assertEquals(emptyList<String>(), speech.spoken)
     }
 
     @Test
     fun unknownCallerIsAnnouncedAsUnknown() = runTest {
         val speech = FakeSpeechEngine()
-        announcer(speech).onRinging(ringingCall(name = null, number = null))
+        announcer(speech).onRinging(ringingCall(name = null, number = null), ring(), 4)
         runCurrent()
         assertEquals(listOf("Unknown caller is calling"), speech.spoken)
     }
@@ -185,7 +221,7 @@ class CallerAnnouncerTest {
         shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(true)
         announcer.onWhatsAppRinging("wa", "Alice")
         runCurrent()
-        announcer.onRinging(ringingCall("Bob"))
+        announcer.onRinging(ringingCall("Bob"), ring(), 4)
         runCurrent()
         shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(false)
         context.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
@@ -325,7 +361,7 @@ class CallerAnnouncerTest {
         val contacts = FakeContactsRepository().apply {
             matchesByNumber["0401234567"] = ContactMatch("Bob", null)
         }
-        announcer(speech, contacts = contacts).onRinging(ringingCall(name = null))
+        announcer(speech, contacts = contacts).onRinging(ringingCall(name = null), ring(), 4)
         runCurrent()
         assertEquals(listOf("Bob is calling"), speech.spoken)
     }

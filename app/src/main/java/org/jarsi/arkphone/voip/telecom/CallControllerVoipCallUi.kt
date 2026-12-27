@@ -6,7 +6,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import org.jarsi.arkphone.data.SettingsCache
-import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.AudioControllerOwner
 import org.jarsi.arkphone.telecom.CallController
@@ -63,18 +62,18 @@ class CallControllerVoipCallUi @Inject constructor(
             val ringing = callController.calls.value.firstOrNull { it.id == info.id && it.status == CallStatus.RINGING }
             if (ringing != null) ringSilencer.silenceRinging(ringing)
         }
-        // Voice-only suppresses the ringtone on both alert paths.
-        callNotifications.showIncomingCall(
+        val settings = settingsCache.current
+        val plan = callNotifications.showIncomingCall(
             info,
-            silentRing = settingsCache.current.announceMode == AnnounceMode.VOICE_ONLY,
+            announceMode = settings.announceMode,
             waiting = callController.calls.value.any { it.status.isOffHook },
             // With the app in the background, openCallScreen is a blocked
             // background launch — the heads-up banner is then the only
             // answer surface and must not be suppressed.
             arkBanner = !appInForeground(),
             post = post,
-        )
-        callerAnnouncer.onRinging(info)
+        ) ?: return
+        callerAnnouncer.onRinging(info, plan, settings.announceIntervalSeconds)
     }
 
     private fun appInForeground(): Boolean {

@@ -20,7 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun AudioManager.inConversation() =
+internal fun inConversation(mode: Int) =
     mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
 
 @Suppress("DEPRECATION")
@@ -49,7 +49,7 @@ internal class AndroidRingOutput(
         .build()
 
     override fun canPlay() = audio.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
-        audio.getStreamVolume(AudioManager.STREAM_RING) > 0 && !audio.inConversation()
+        audio.getStreamVolume(AudioManager.STREAM_RING) > 0 && !inConversation(audio.mode)
 
     @Suppress("DEPRECATION")
     override fun vibrate() {

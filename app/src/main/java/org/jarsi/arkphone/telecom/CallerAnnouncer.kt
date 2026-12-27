@@ -26,18 +26,21 @@ fun interface AnnounceGate {
     fun canAnnounce(): Boolean
 }
 
+internal fun canAnnounce(ringer: Int, filter: Int): Boolean {
+    if (DIAG) record(E.speech_gate) {
+        num(K.ringer, ringer)
+        num(K.filter, filter)
+    }
+    return ringer == AudioManager.RINGER_MODE_NORMAL && filter == NotificationManager.INTERRUPTION_FILTER_ALL
+}
+
 class AndroidAnnounceGate @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : AnnounceGate {
     override fun canAnnounce(): Boolean {
         val audioManager = context.getSystemService(AudioManager::class.java) ?: return false
         val notificationManager = context.getSystemService(NotificationManager::class.java) ?: return false
-        if (DIAG) record(E.speech_gate) {
-            num(K.ringer, audioManager.ringerMode)
-            num(K.filter, notificationManager.currentInterruptionFilter)
-        }
-        return audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
-            notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+        return canAnnounce(audioManager.ringerMode, notificationManager.currentInterruptionFilter)
     }
 }
 
@@ -85,22 +88,22 @@ class CallerAnnouncer @Inject constructor(
     private var whatsAppKey: String? = null
     private var whatsAppJob: Job? = null
 
-    fun onRinging(info: CallInfo) {
+    // The channel is already posted. Use the same decision even if dispatch
+    // or contact lookup is delayed. Only WhatsApp needs its own live gate.
+    internal fun onRinging(info: CallInfo, plan: RingPlan, intervalSeconds: Int) {
         if (ringingCallId == info.id) return
         ringingCallId = info.id
         if (DIAG && job?.isActive == true) record(E.timer_speech_cancel)
         job?.cancel()
+        if (DIAG) record(E.speech_mode) {
+            localId(info.id)
+            choice(K.announce, plan.announceMode)
+        }
+        if (!plan.willSpeak) {
+            if (DIAG && plan.announceMode != AnnounceMode.OFF) record(E.speech_refused) { localId(info.id) }
+            return
+        }
         job = scope.launch {
-            val settings = settingsRepository.settings.first()
-            if (DIAG) record(E.speech_mode) {
-                localId(info.id)
-                choice(K.announce, settings.announceMode)
-            }
-            if (settings.announceMode == AnnounceMode.OFF) return@launch
-            if (!announceGate.canAnnounce()) {
-                if (DIAG) record(E.speech_refused) { localId(info.id) }
-                return@launch
-            }
             val name = info.displayName?.takeIf { it.isNotBlank() }
                 ?: info.number?.let { number ->
                     contactsRepository.lookupContact(number)?.displayName?.takeIf { it.isNotBlank() }
@@ -110,7 +113,7 @@ class CallerAnnouncer @Inject constructor(
             } else {
                 context.getString(R.string.announce_unknown_caller)
             }
-            when (settings.announceMode) {
+            when (plan.announceMode) {
                 AnnounceMode.WITH_RINGTONE -> {
                     speak(info.id, text)
                     if (DIAG) record(E.timer_speech_arm) { num(K.delayMs, REPEAT_DELAY_MILLIS) }
@@ -122,9 +125,9 @@ class CallerAnnouncer @Inject constructor(
                     while (true) {
                         speak(info.id, text)
                         if (DIAG) record(E.timer_speech_arm) {
-                            num(K.delayMs, settings.announceIntervalSeconds * 1000)
+                            num(K.delayMs, intervalSeconds * 1000)
                         }
-                        delay(settings.announceIntervalSeconds * 1_000L)
+                        delay(intervalSeconds * 1_000L)
                         if (DIAG) record(E.timer_speech_fire)
                     }
                 }

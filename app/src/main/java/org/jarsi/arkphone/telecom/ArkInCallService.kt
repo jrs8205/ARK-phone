@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jarsi.arkphone.data.SettingsCache
-import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.di.ApplicationScope
@@ -223,12 +222,12 @@ class ArkInCallService : InCallService() {
                 TAG,
                 "Ring channel decision: mode=${settings.announceMode} rule=${decision.details}",
             )
-            callerAnnouncer.onRinging(info)
-            callNotifications.showIncomingCall(
+            val plan = callNotifications.showIncomingCall(
                 info,
-                silentRing = settings.announceMode == AnnounceMode.VOICE_ONLY,
+                announceMode = settings.announceMode,
                 waiting = callController.calls.value.any { it.status.isOffHook },
-            )
+            ) ?: return@launch
+            callerAnnouncer.onRinging(info, plan, settings.announceIntervalSeconds)
             if (shouldLaunchIncomingUiDirectly()) {
                 startActivity(InCallActivity.intent(this@ArkInCallService))
             }
