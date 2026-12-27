@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -85,6 +86,7 @@ class TtsSpeechEngine @Inject constructor(
         // not reach the announcement until the process restarted.
         engine.setSpeechRate(currentSpeechRate())
         val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_ID)
+        if (DIAG) record(E.speech_result) { num(K.code, result) }
         if (result != TextToSpeech.SUCCESS && rebuildAllowed) {
             // The engine also outlives the TTS package it is bound to: an
             // engine update beneath this process kills the binding for good,
@@ -102,6 +104,7 @@ class TtsSpeechEngine @Inject constructor(
     }
 
     override fun stop() {
+        if (DIAG) record(E.speech_stop) { flag(K.ready, ready) }
         pending = null
         if (ready) tts?.stop()
         releaseAudioFocus()
@@ -138,6 +141,7 @@ class TtsSpeechEngine @Inject constructor(
     private fun create(): TextToSpeech? = runCatching {
         initFailed = false
         val engine = TextToSpeech(context, ::onInit)
+        if (DIAG) observeSpeech(engine)
         // When no engine can bind at all — the TTS package is mid-update —
         // the framework reports the failure synchronously from inside the
         // constructor. Keeping that object would park every later utterance
@@ -153,6 +157,7 @@ class TtsSpeechEngine @Inject constructor(
     }.getOrNull()
 
     private fun onInit(status: Int) {
+        if (DIAG) record(E.speech_init) { num(K.code, status) }
         if (status == TextToSpeech.SUCCESS) {
             ready = true
             applyLanguage()

@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Merkitse ongelma</string>
+    <string name="diag_share">Jaa tapahtumaloki</string>
+    <string name="diag_clear">Tyhjennä tapahtumaloki</string>
+    <string name="diag_number">Merkintä %1$d tallennettu</string>
+    <string name="diag_question">Tyhjennetäänkö loki ja jaettu arkisto?</string>
+    <string name="diag_cancel">Peruuta</string>
+    <string name="diag_cleared">Loki tyhjennetty</string>
+    <string name="diag_error">Loki ei ole käytettävissä</string>
+    <string-array name="diag_categories">
+        <item>ARK-puhelu ei hälyttänyt</item>
+        <item>Puhelu meni operaattorin kautta</item>
+        <item>Hälytys ei loppunut</item>
+        <item>Ei soittoääntä</item>
+        <item>Ei värinää</item>
+        <item>Puhelussa ei kuulunut ääntä</item>
+        <item>Puhelu katkesi</item>
+        <item>Sovellus kaatui tai jumittui</item>
+        <item>Jokin muu</item>
+    </string-array>
+</resources>

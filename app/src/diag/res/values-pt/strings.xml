@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Marcar problema</string>
+    <string name="diag_share">Partilhar registo de diagnóstico</string>
+    <string name="diag_clear">Limpar registo de diagnóstico</string>
+    <string name="diag_number">Marcador %1$d guardado</string>
+    <string name="diag_question">Limpar o registo e o arquivo partilhado?</string>
+    <string name="diag_cancel">Cancelar</string>
+    <string name="diag_cleared">Registo limpo</string>
+    <string name="diag_error">Registo indisponível</string>
+    <string-array name="diag_categories">
+        <item>A chamada ARK não tocou</item>
+        <item>Chamada pela operadora</item>
+        <item>Não parou de tocar</item>
+        <item>Sem toque</item>
+        <item>Sem vibração</item>
+        <item>Sem áudio na chamada</item>
+        <item>A chamada caiu</item>
+        <item>A aplicação falhou ou bloqueou</item>
+        <item>Outro problema</item>
+    </string-array>
+</resources>

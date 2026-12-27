@@ -14,6 +14,7 @@ import org.jarsi.arkphone.MainActivity
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.ContactsRepository
 import org.jarsi.arkphone.di.ApplicationScope
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.util.preferSmallIcon
 import org.jarsi.arkphone.util.sameCaller
@@ -59,6 +60,7 @@ class BlockedCallNotifier @Inject constructor(
     fun onSeen() {
         synchronized(lock) { unseenCount = 0 }
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+        if (DIAG) record(E.notification_blocked_cancel) { num(K.id, NOTIFICATION_ID) }
     }
 
     fun wasRecentlyBlocked(number: String?): Boolean = synchronized(lock) {
@@ -99,6 +101,11 @@ class BlockedCallNotifier @Inject constructor(
         if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             @Suppress("MissingPermission")
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            if (DIAG) record(E.notification_blocked_post) {
+                num(K.id, NOTIFICATION_ID)
+                channel(notification.channelId)
+                num(K.flags, notification.flags)
+            }
         }
     }
 

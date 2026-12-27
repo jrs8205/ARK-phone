@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Отметить проблему</string>
+    <string name="diag_share">Поделиться журналом диагностики</string>
+    <string name="diag_clear">Очистить журнал диагностики</string>
+    <string name="diag_number">Метка %1$d сохранена</string>
+    <string name="diag_question">Очистить журнал и общий архив?</string>
+    <string name="diag_cancel">Отмена</string>
+    <string name="diag_cleared">Журнал очищен</string>
+    <string name="diag_error">Журнал недоступен</string>
+    <string-array name="diag_categories">
+        <item>Вызов ARK не звонил</item>
+        <item>Вызов через оператора</item>
+        <item>Звонок не прекратился</item>
+        <item>Нет мелодии звонка</item>
+        <item>Нет вибрации</item>
+        <item>Нет звука при разговоре</item>
+        <item>Связь прервалась</item>
+        <item>Приложение закрылось или зависло</item>
+        <item>Другое</item>
+    </string-array>
+</resources>

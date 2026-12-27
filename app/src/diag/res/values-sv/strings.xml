@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Markera ett problem</string>
+    <string name="diag_share">Dela diagnostikloggen</string>
+    <string name="diag_clear">Rensa diagnostikloggen</string>
+    <string name="diag_number">Markering %1$d sparad</string>
+    <string name="diag_question">Rensa loggen och det delade arkivet?</string>
+    <string name="diag_cancel">Avbryt</string>
+    <string name="diag_cleared">Loggen har rensats</string>
+    <string name="diag_error">Loggen är inte tillgänglig</string>
+    <string-array name="diag_categories">
+        <item>ARK-samtalet ringde inte</item>
+        <item>Samtalet gick via operatören</item>
+        <item>Det slutade inte ringa</item>
+        <item>Ingen ringsignal</item>
+        <item>Ingen vibration</item>
+        <item>Inget ljud i samtalet</item>
+        <item>Samtalet bröts</item>
+        <item>Appen kraschade eller låste sig</item>
+        <item>Något annat</item>
+    </string-array>
+</resources>

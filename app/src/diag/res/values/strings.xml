@@ -1,0 +1,22 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="diag_mark">Mark a problem</string>
+    <string name="diag_share">Share diagnostic log</string>
+    <string name="diag_clear">Clear diagnostic log</string>
+    <!-- The marker number identifies its ordinal position. It is not a quantity. -->
+    <string name="diag_number" tools:ignore="PluralsCandidate">Marker %1$d saved</string>
+    <string name="diag_question">Clear the log and shared archive?</string>
+    <string name="diag_cancel">Cancel</string>
+    <string name="diag_cleared">Log cleared</string>
+    <string name="diag_error">Log unavailable</string>
+    <string-array name="diag_categories">
+        <item>ARK call did not ring</item>
+        <item>Call used the carrier</item>
+        <item>Ringing did not stop</item>
+        <item>No ring sound</item>
+        <item>No vibration</item>
+        <item>No audio in call</item>
+        <item>Call dropped</item>
+        <item>App crashed or froze</item>
+        <item>Something else</item>
+    </string-array>
+</resources>

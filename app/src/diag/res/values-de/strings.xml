@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Problem markieren</string>
+    <string name="diag_share">Diagnoseprotokoll teilen</string>
+    <string name="diag_clear">Diagnoseprotokoll leeren</string>
+    <string name="diag_number">Markierung %1$d gespeichert</string>
+    <string name="diag_question">Protokoll und geteiltes Archiv löschen?</string>
+    <string name="diag_cancel">Abbrechen</string>
+    <string name="diag_cleared">Protokoll geleert</string>
+    <string name="diag_error">Protokoll nicht verfügbar</string>
+    <string-array name="diag_categories">
+        <item>ARK-Anruf klingelte nicht</item>
+        <item>Anruf über Mobilfunkanbieter</item>
+        <item>Klingeln hörte nicht auf</item>
+        <item>Kein Klingelton</item>
+        <item>Keine Vibration</item>
+        <item>Kein Ton im Gespräch</item>
+        <item>Anruf abgebrochen</item>
+        <item>App abgestürzt oder eingefroren</item>
+        <item>Sonstiges</item>
+    </string-array>
+</resources>

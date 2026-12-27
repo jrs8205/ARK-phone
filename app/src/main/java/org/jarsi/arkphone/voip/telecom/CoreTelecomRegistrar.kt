@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.SpeakerRoutes
 import android.content.Context
 import android.net.Uri
@@ -87,15 +88,18 @@ class CoreTelecomRegistrar @Inject constructor(
         endpointJob?.cancel()
         endpointJob = null
         endpoints = emptyList()
+        if (DIAG) record(E.telecom_add) { localId(handle.id) }
         Log.i(TAG, "ARK telecom add id=${handle.id}")
         sessionJob = scope.launch {
             try {
                 // addCall suspends for the whole session, so this job stays
                 // alive until the call ends or remove() cancels it.
+                if (DIAG) record(E.telecom_register) { localId(handle.id) }
                 Log.i(TAG, "ARK addCall begins id=${handle.id}")
                 callsManager.addCall(
                     callAttributes = attributes,
                     onAnswer = {
+                        if (DIAG) record(E.telecom_answer) { localId(handle.id) }
                         // Core-Telecom reports an unsuccessful transaction to
                         // Telecom if the answer callback cannot complete.
                         // 1.0.1 rethrows after replying false. Cancellation
@@ -104,12 +108,19 @@ class CoreTelecomRegistrar @Inject constructor(
                             throw kotlinx.coroutines.CancellationException("ARK microphone unavailable")
                         }
                     },
-                    onDisconnect = { onSystemDisconnect() },
-                    onSetActive = { },
-                    onSetInactive = { },
+                    onDisconnect = { cause ->
+                        if (DIAG) record(E.telecom_disconnect) {
+                            localId(handle.id)
+                            num(K.disconnect, cause.code)
+                        }
+                        onSystemDisconnect()
+                    },
+                    onSetActive = { if (DIAG) record(E.telecom_active) { localId(handle.id) } },
+                    onSetInactive = { if (DIAG) record(E.telecom_inactive) { localId(handle.id) } },
                 ) {
                     if (currentId != handle.id) return@addCall
                     controlScope = this
+                    if (DIAG) record(E.telecom_ready) { localId(handle.id) }
                     onReady()
                     if (currentId != handle.id) return@addCall
                     endpointJob = scope.launch {
@@ -122,12 +133,17 @@ class CoreTelecomRegistrar @Inject constructor(
                             currentCallEndpoint.collect {
                                 if (currentId != handle.id) return@collect
                                 current = it.type
+                                if (DIAG) record(E.telecom_route) {
+                                    localId(handle.id)
+                                    num(K.route, it.type)
+                                }
                                 report()
                             }
                         }
                         availableEndpoints.collect {
                             if (currentId != handle.id) return@collect
                             endpoints = it
+                            if (DIAG) it.forEach { endpoint -> record(E.telecom_available) { localId(handle.id); num(K.route, endpoint.type) } }
                             report()
                             // The endpoint the user already asked for may
                             // only now exist; apply the remembered choice.
@@ -143,12 +159,17 @@ class CoreTelecomRegistrar @Inject constructor(
                     replayPendingSpeaker(handle.id)
                     Log.i(TAG, "ARK addCall session open id=${handle.id}")
                 }
+                if (DIAG) record(E.telecom_ended) { localId(handle.id) }
                 Log.i(TAG, "ARK addCall ended id=${handle.id}")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // remove() cancelling the session job is the normal teardown,
                 // not a refusal.
                 throw e
             } catch (e: Exception) {
+                if (DIAG) record(E.telecom_failure) {
+                    localId(handle.id)
+                    failure(e)
+                }
                 Log.w(TAG, "Telecom refused the ARK call", e)
                 // add() already returned true; without this the coordinator
                 // would keep ringing a call the platform never accepted.
@@ -157,11 +178,16 @@ class CoreTelecomRegistrar @Inject constructor(
         }
         true
     } catch (e: Exception) {
+        if (DIAG) record(E.telecom_failure) {
+            localId(handle.id)
+            failure(e)
+        }
         Log.w(TAG, "Telecom registration failed", e)
         false
     }
 
     override fun answered(id: String) {
+        if (DIAG) record(E.telecom_answer_request) { localId(id) }
         if (currentId != id) return
         val control = controlScope
         if (control == null) {
@@ -170,18 +196,41 @@ class CoreTelecomRegistrar @Inject constructor(
         }
         scope.launch {
             runCatching { control.answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL) }
-                .onSuccess { result -> Log.i(TAG, "ARK telecom answer result=$result") }
-                .onFailure { e -> Log.w(TAG, "ARK telecom answer failed", e) }
+                .onSuccess { result ->
+                    if (DIAG) record(E.telecom_answer_result) {
+                        localId(id)
+                        flag(K.ok, result is androidx.core.telecom.CallControlResult.Success)
+                    }
+                    Log.i(TAG, "ARK telecom answer result=$result")
+                }
+                .onFailure { e ->
+                    if (DIAG) record(E.telecom_answer_failure) {
+                        localId(id)
+                        failure(e)
+                    }
+                    Log.w(TAG, "ARK telecom answer failed", e)
+                }
         }
     }
 
     override fun setActive(id: String) {
+        if (DIAG) record(E.telecom_activate) { localId(id) }
         if (currentId != id) return
         val control = controlScope ?: return
-        scope.launch { control.setActive() }
+        scope.launch {
+            val result = control.setActive()
+            if (DIAG) record(E.telecom_active_result) {
+                localId(id)
+                flag(K.ok, result is androidx.core.telecom.CallControlResult.Success)
+            }
+        }
     }
 
     override fun requestSpeaker(id: String, speakerOn: Boolean) {
+        if (DIAG) record(E.telecom_speaker) {
+            localId(id)
+            flag(K.speaker, speakerOn)
+        }
         if (currentId != id) return
         val control = controlScope
         val target = endpointFor(speakerOn)
@@ -221,6 +270,10 @@ class CoreTelecomRegistrar @Inject constructor(
     }
 
     override fun remove(id: String, onReleased: () -> Unit) {
+        if (DIAG) record(E.telecom_remove) {
+            localId(id)
+            flag(K.current, currentId == id)
+        }
         if (currentId != id) {
             onReleased()
             return
@@ -236,7 +289,13 @@ class CoreTelecomRegistrar @Inject constructor(
         val job = sessionJob
         sessionJob = null
         scope.launch {
-            runCatching { control?.disconnect(DisconnectCause(DisconnectCause.LOCAL)) }
+            val result = runCatching { control?.disconnect(DisconnectCause(DisconnectCause.LOCAL)) }
+            if (DIAG) record(E.telecom_released) {
+                localId(id)
+                num(K.disconnect, DisconnectCause.LOCAL)
+                flag(K.ok, result.getOrNull() is androidx.core.telecom.CallControlResult.Success)
+                result.exceptionOrNull()?.let { failure(it) }
+            }
             job?.cancel()
             onReleased()
         }

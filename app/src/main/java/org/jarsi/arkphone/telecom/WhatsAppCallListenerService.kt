@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -11,6 +12,15 @@ private const val EXTRA_CALL_TYPE = "android.callType"
 
 @AndroidEntryPoint
 class WhatsAppCallListenerService : NotificationListenerService() {
+    override fun onDestroy() {
+        if (DIAG) record(E.service_listener_destroyed)
+        super.onDestroy()
+    }
+
+    override fun onCreate() {
+        if (DIAG) record(E.service_listener_created)
+        super.onCreate()
+    }
 
     private companion object {
         const val TAG = "ArkPhone"

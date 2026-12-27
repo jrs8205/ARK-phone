@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,10 @@ class ArkPackageEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_BOOT_COMPLETED -> {
+                if (DIAG) record(E.app_package) {
+                    flag(K.boot, intent.action == Intent.ACTION_BOOT_COMPLETED)
+                    num(K.delayMs, STARTUP_GRACE_MS)
+                }
                 Log.i(TAG, "Package event ${intent.action}; starting the VoIP engine")
                 // The real work — token refresh, inbox connect — runs in
                 // detached app-scope coroutines, and a broadcast-only process
@@ -41,6 +46,7 @@ class ArkPackageEventReceiver : BroadcastReceiver() {
                 startup.onAppStart()
                 scope.launch {
                     delay(STARTUP_GRACE_MS)
+                    if (DIAG) record(E.app_package_done)
                     pendingResult.finish()
                 }
             }

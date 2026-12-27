@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -50,6 +51,7 @@ class StreamPeerConnectionAdapter(
 
     private val observer = object : PeerConnection.Observer {
         override fun onIceCandidate(candidate: IceCandidate) {
+            if (DIAG) record(E.ice_local) { ref(K.adapter, this@StreamPeerConnectionAdapter) }
             val json = buildJsonObject {
                 put("sdpMid", candidate.sdpMid ?: "")
                 put("sdpMLineIndex", candidate.sdpMLineIndex)
@@ -59,6 +61,10 @@ class StreamPeerConnectionAdapter(
         }
 
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
+            if (DIAG) record(E.ice_peer) {
+                ref(K.adapter, this@StreamPeerConnectionAdapter)
+                choice(K.state, newState)
+            }
             when (newState) {
                 PeerConnection.PeerConnectionState.CONNECTED ->
                     callbacks.trySend(AdapterEvent.Connected)
@@ -69,9 +75,19 @@ class StreamPeerConnectionAdapter(
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
-        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+            if (DIAG) record(E.ice_connection) {
+                ref(K.adapter, this@StreamPeerConnectionAdapter)
+                choice(K.state, state)
+            }
+        }
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+            if (DIAG) record(E.ice_gather) {
+                ref(K.adapter, this@StreamPeerConnectionAdapter)
+                choice(K.state, state)
+            }
+        }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
         override fun onAddStream(stream: MediaStream) {}
         override fun onRemoveStream(stream: MediaStream) {}

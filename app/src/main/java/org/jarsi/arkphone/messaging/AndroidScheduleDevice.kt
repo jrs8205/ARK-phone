@@ -18,6 +18,7 @@ import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.ScheduleState
 import org.jarsi.arkphone.data.ScheduledSms
 import org.jarsi.arkphone.data.SimRepository
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.ui.conversation.ConversationActivity
 import org.jarsi.arkphone.util.PermissionChecker
 
@@ -93,6 +94,10 @@ class AndroidScheduleDevice @Inject constructor(
     }
 
     override fun dismiss(row: ScheduledSms) {
+        if (DIAG) record(E.notification_schedule_cancel) {
+            num(K.id, 0)
+            localId(row.id)
+        }
         runCatching { notifications.cancel(row.id, 0) }
     }
 
@@ -134,7 +139,14 @@ class AndroidScheduleDevice @Inject constructor(
             if (unknown) builder.addAction(0, context.getString(R.string.common_cancel),
                 ScheduleReceiver.action(context, row, ScheduleReceiver.CANCEL))
             else builder.addAction(0, context.getString(R.string.schedule_edit), open(true))
-            notifications.notify(row.id, 0, builder.build())
+            val notification = builder.build()
+            notifications.notify(row.id, 0, notification)
+            if (DIAG) record(E.notification_schedule_post) {
+                num(K.id, 0)
+                channel(notification.channelId)
+                num(K.flags, notification.flags)
+                localId(row.id)
+            }
         }
     }
 }

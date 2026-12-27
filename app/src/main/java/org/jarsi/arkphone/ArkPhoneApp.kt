@@ -1,5 +1,6 @@
 package org.jarsi.arkphone
 
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.messaging.ScheduleEngine
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
@@ -36,17 +37,32 @@ class ArkPhoneApp : Application() {
     @Inject lateinit var voipStartup: Optional<VoipStartup>
 
     override fun onCreate() {
+        if (DIAG) installRecorder(this)
+        val began = traceTime()
         super.onCreate()
+        if (DIAG) record(E.app_injected) { since(began) }
         // Also done when a call arrives, but doing it at start means a channel
         // definition that changed in an update takes effect before the first
         // call rather than during it.
         callNotifications.ensureChannels()
-        appScope.launch { blockedNumbersMigration.migrate() }
+        if (DIAG) record(E.app_channels) { since(began) }
+        appScope.launch {
+            val started = traceTime()
+            if (DIAG) record(E.app_migration_start)
+            blockedNumbersMigration.migrate()
+            if (DIAG) record(E.app_migration_done) { since(started) }
+        }
         // A restore the last process did not get to finish (its preferences
         // committed, its tables did not) is finished before any ARK call is
         // admitted under the restored identity.
         backupRecovery.onAppStart()
-        appScope.launch { schedules.reconcile() }
+        appScope.launch {
+            val started = traceTime()
+            if (DIAG) record(E.app_schedule_start)
+            schedules.reconcile()
+            if (DIAG) record(E.app_schedule_done) { since(started) }
+        }
         voipStartup.ifPresent(VoipStartup::onAppStart)
+        if (DIAG) record(E.app_ready) { since(began) }
     }
 }

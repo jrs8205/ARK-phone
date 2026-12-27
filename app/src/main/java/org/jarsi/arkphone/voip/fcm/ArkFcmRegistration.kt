@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip.fcm
 
+import org.jarsi.arkphone.diagnostics.*
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
@@ -30,12 +31,18 @@ class ArkFcmRegistration @Inject constructor(
     private var syncJob: Job? = null
 
     fun refresh() {
+        if (DIAG) record(E.push_refresh)
         if (FirebaseApp.getApps(context).isEmpty()) {
+            if (DIAG) record(E.push_unconfigured)
             Log.i(TAG, "No Firebase configuration; push wake-up is off")
             return
         }
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
             // getResult() throws on a failed task, so success is checked first.
+            if (DIAG) record(E.push_fetched) {
+                flag(K.ok, task.isSuccessful && !task.result.isNullOrBlank())
+                task.exception?.let { failure(it) }
+            }
             if (!task.isSuccessful) {
                 Log.w(TAG, "FCM token unavailable", task.exception)
                 return@addOnCompleteListener
@@ -56,6 +63,7 @@ class ArkFcmRegistration @Inject constructor(
             // cannot race. A sleeping retry for the token this one replaces
             // must die with the rotation, or its late success posts the dead
             // token over the live one and the phone turns unwakeable.
+            if (DIAG && syncJob?.isActive == true) record(E.push_superseded)
             syncJob?.cancel()
             val predecessor = syncJob
             syncJob = scope.launch {
@@ -79,10 +87,13 @@ class ArkFcmRegistration @Inject constructor(
     private suspend fun syncWithRetry(token: String) {
         var delayMs = 5_000L
         repeat(4) {
+            if (DIAG) record(E.push_attempt) { num(K.attempt, it + 1) }
             if (tokenSync.sync(token)) return
+            if (DIAG) record(E.push_retry) { num(K.delayMs, delayMs) }
             delay(delayMs)
             delayMs *= 4
         }
+        if (DIAG) record(E.push_exhausted)
         Log.w(TAG, "FCM token sync kept failing; next refresh retries")
     }
 

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.voip.ArkLink
 import org.jarsi.arkphone.voip.ArkLinkCache
 import org.jarsi.arkphone.voip.VoipCallGateway
@@ -64,12 +65,34 @@ class CallRouter @Inject constructor(
      */
     fun placeCall(number: String, viaInternetAllowed: Boolean = true): Boolean {
         if (number.isBlank()) return false
+        if (DIAG) record(E.route_begin) {
+            phone(number)
+            flag(K.allowed, viaInternetAllowed)
+        }
         if (!viaInternetAllowed) return phoneCaller.placeCall(number)
-        val link = currentRoutes.arkLinkFor(number) ?: return phoneCaller.placeCall(number)
+        val link = currentRoutes.arkLinkFor(number) ?: run {
+            if (DIAG) record(E.route_carrier) {
+                phone(number)
+                flag(K.ready, settingsCache.ready)
+                flag(K.ark, settingsCache.current.arkInternetCallsEnabled)
+                flag(K.linked, linkCache.current.linkFor(number) != null)
+            }
+            return phoneCaller.placeCall(number)
+        }
         // A bug anywhere in the engine must still leave the user with a call.
         val started = runCatching {
-            voipCallGateway.get().startCall(link) { phoneCaller.placeCall(number) }
+            voipCallGateway.get().startCall(link) {
+                if (DIAG) record(E.route_fallback) {
+                    peer(link.code)
+                    phone(number)
+                }
+                phoneCaller.placeCall(number)
+            }
         }.getOrDefault(false)
+        if (DIAG) record(E.route_attempt) {
+            peer(link.code)
+            flag(K.started, started)
+        }
         if (started) return true
         return phoneCaller.placeCall(number)
     }

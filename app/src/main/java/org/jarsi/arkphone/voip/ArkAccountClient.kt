@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -27,7 +28,12 @@ class ArkAccountClient(
             // the worker accepts "" — so omit the field instead of sending one.
             if (!fcmToken.isNullOrBlank()) put("fcmToken", fcmToken)
         }
+        if (DIAG) record(E.push_register) { flag(K.available, !fcmToken.isNullOrBlank()) }
         val response = http.postJson("$workerUrl/register", body.toString(), bearer = null)
+        if (DIAG) record(E.push_register_result) {
+            num(K.http, response?.statusCode)
+            flag(K.available, !fcmToken.isNullOrBlank())
+        }
         if (response == null || response.statusCode != OK) return null
         val json = runCatching {
             SignalingJson.json.parseToJsonElement(response.body).jsonObject
@@ -65,12 +71,14 @@ class ArkAccountClient(
         if (fcmToken.isBlank()) return false
         val body = buildJsonObject { put("fcmToken", fcmToken) }
         val response = http.postJson("$workerUrl/account/fcm-token", body.toString(), bearer)
+        if (DIAG) record(E.push_http) { num(K.http, response?.statusCode) }
         return response?.statusCode == NO_CONTENT
     }
 
     /** `GET /turn-credentials` — short-lived, so fetched per call attempt. */
     suspend fun turnCredentials(bearer: String): List<IceServerConfig>? {
         val response = http.get("$workerUrl/turn-credentials", bearer)
+        if (DIAG) record(E.session_turn_http) { num(K.http, response?.statusCode) }
         if (response == null || response.statusCode != OK) return null
         return TurnCredentialsParser.parse(response.body)
     }

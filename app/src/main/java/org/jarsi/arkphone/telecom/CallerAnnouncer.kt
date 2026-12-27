@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioManager
@@ -31,6 +32,10 @@ class AndroidAnnounceGate @Inject constructor(
     override fun canAnnounce(): Boolean {
         val audioManager = context.getSystemService(AudioManager::class.java) ?: return false
         val notificationManager = context.getSystemService(NotificationManager::class.java) ?: return false
+        if (DIAG) record(E.speech_gate) {
+            num(K.ringer, audioManager.ringerMode)
+            num(K.filter, notificationManager.currentInterruptionFilter)
+        }
         return audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
             notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
     }
@@ -64,12 +69,14 @@ class CallerAnnouncer @Inject constructor(
 
     private fun speak(owner: String, text: String) {
         speechOwner = owner
+        if (DIAG) record(E.speech_request) { localId(owner) }
         speechEngine.speak(text)
     }
 
     private fun stopSpeech(owner: String) {
         if (speechOwner != owner) return
         speechOwner = null
+        if (DIAG) record(E.speech_cancel) { localId(owner) }
         speechEngine.stop()
     }
 
@@ -81,11 +88,19 @@ class CallerAnnouncer @Inject constructor(
     fun onRinging(info: CallInfo) {
         if (ringingCallId == info.id) return
         ringingCallId = info.id
+        if (DIAG && job?.isActive == true) record(E.timer_speech_cancel)
         job?.cancel()
         job = scope.launch {
             val settings = settingsRepository.settings.first()
+            if (DIAG) record(E.speech_mode) {
+                localId(info.id)
+                choice(K.announce, settings.announceMode)
+            }
             if (settings.announceMode == AnnounceMode.OFF) return@launch
-            if (!announceGate.canAnnounce()) return@launch
+            if (!announceGate.canAnnounce()) {
+                if (DIAG) record(E.speech_refused) { localId(info.id) }
+                return@launch
+            }
             val name = info.displayName?.takeIf { it.isNotBlank() }
                 ?: info.number?.let { number ->
                     contactsRepository.lookupContact(number)?.displayName?.takeIf { it.isNotBlank() }
@@ -98,13 +113,19 @@ class CallerAnnouncer @Inject constructor(
             when (settings.announceMode) {
                 AnnounceMode.WITH_RINGTONE -> {
                     speak(info.id, text)
+                    if (DIAG) record(E.timer_speech_arm) { num(K.delayMs, REPEAT_DELAY_MILLIS) }
                     delay(REPEAT_DELAY_MILLIS)
+                    if (DIAG) record(E.timer_speech_fire)
                     speak(info.id, text)
                 }
                 AnnounceMode.VOICE_ONLY -> {
                     while (true) {
                         speak(info.id, text)
+                        if (DIAG) record(E.timer_speech_arm) {
+                            num(K.delayMs, settings.announceIntervalSeconds * 1000)
+                        }
                         delay(settings.announceIntervalSeconds * 1_000L)
+                        if (DIAG) record(E.timer_speech_fire)
                     }
                 }
                 AnnounceMode.OFF -> Unit
@@ -115,6 +136,7 @@ class CallerAnnouncer @Inject constructor(
     fun onRingingStopped(callId: String) {
         if (ringingCallId == callId) {
             ringingCallId = null
+            if (DIAG && job?.isActive == true) record(E.timer_speech_cancel)
             job?.cancel()
         }
         // A failed speech service must not prevent stopping the ringtone
@@ -124,6 +146,7 @@ class CallerAnnouncer @Inject constructor(
     }
 
     fun onWhatsAppRinging(notificationKey: String, callerName: String?, callerNumber: String? = null) {
+        if (DIAG) record(E.speech_whatsapp)
         if (whatsAppKey == notificationKey) return
         whatsAppKey = notificationKey
         whatsAppJob?.cancel()
@@ -149,7 +172,11 @@ class CallerAnnouncer @Inject constructor(
                     }
                     while (true) {
                         speak(owner, text)
+                        if (DIAG) record(E.timer_speech_arm) {
+                            num(K.delayMs, settings.announceIntervalSeconds * 1000)
+                        }
                         delay(settings.announceIntervalSeconds * 1_000L)
+                        if (DIAG) record(E.timer_speech_fire)
                     }
                 }
                 // The last utterance can still be playing when the window ends.

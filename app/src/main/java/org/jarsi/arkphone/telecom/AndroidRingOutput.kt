@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -52,6 +53,7 @@ internal class AndroidRingOutput(
 
     @Suppress("DEPRECATION")
     override fun vibrate() {
+        if (DIAG) record(E.ring_vibrate)
         runCatching {
             val effect = VibrationEffect.createWaveform(longArrayOf(0, 1000, 1000), 0)
             if (Build.VERSION.SDK_INT >= 33) {
@@ -60,18 +62,30 @@ internal class AndroidRingOutput(
             } else {
                 vibrator.vibrate(effect, attributes)
             }
-        }.onFailure { Log.w(TAG, "Cannot start ring vibration", it) }
+        }.onFailure {
+            if (DIAG) record(E.ring_vibrate_failed) { failure(it) }
+            Log.w(TAG, "Cannot start ring vibration", it)
+        }
     }
 
     override fun stopVibrating() {
-        runCatching { vibrator.cancel() }.onFailure { Log.w(TAG, "Cannot stop ring vibration", it) }
+        if (DIAG) record(E.ring_vibrate_stop)
+        runCatching { vibrator.cancel() }.onFailure {
+            if (DIAG) record(E.ring_stop_failed) { failure(it) }
+            Log.w(TAG, "Cannot stop ring vibration", it)
+        }
     }
 
     override fun prepare(onReady: (RingTone) -> Unit) {
+        if (DIAG) record(E.ring_prepare)
         scope.launch {
             val tone = withContext(io) {
-                runCatching { load() }.onFailure { Log.w(TAG, "Cannot prepare ringtone", it) }.getOrNull()
+                runCatching { load() }.onFailure {
+                    if (DIAG) record(E.ring_prepare_failed) { failure(it) }
+                    Log.w(TAG, "Cannot prepare ringtone", it)
+                }.getOrNull()
             }
+            if (DIAG) record(E.ring_prepared) { flag(K.ready, tone != null) }
             if (tone != null) onReady(tone)
         }
     }
@@ -108,6 +122,10 @@ internal class AndroidRingOutput(
 
         override fun play() {
             player.setOnErrorListener { _, what, extra ->
+                if (DIAG) record(E.ring_error) {
+                    num(K.code, what)
+                    num(K.extra, extra)
+                }
                 Log.w(TAG, "Incoming ringtone failed ($what, $extra)")
                 release()
                 true
@@ -116,13 +134,18 @@ internal class AndroidRingOutput(
                 audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             }.getOrDefault(false)
             Log.i(TAG, "Starting incoming ringtone, focus=$focused")
+            if (DIAG) record(E.ring_start) { flag(K.focused, focused) }
             player.start()
         }
 
         override fun release() {
+            if (DIAG) record(E.ring_released)
             if (released) return
             released = true
-            runCatching { player.release() }.onFailure { Log.w(TAG, "Cannot release ringtone", it) }
+            runCatching { player.release() }.onFailure {
+                if (DIAG) record(E.ring_release_failed) { failure(it) }
+                Log.w(TAG, "Cannot release ringtone", it)
+            }
             if (focused) {
                 focused = false
                 runCatching { audio.abandonAudioFocusRequest(focus) }

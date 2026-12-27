@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.messaging
 
+import org.jarsi.arkphone.diagnostics.*
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
@@ -14,6 +15,15 @@ import javax.inject.Inject
  *  Required from the default SMS app; never shows UI. */
 @AndroidEntryPoint
 class HeadlessSmsSendService : Service() {
+    override fun onDestroy() {
+        if (DIAG) record(E.service_sms_destroyed)
+        super.onDestroy()
+    }
+
+    override fun onCreate() {
+        if (DIAG) record(E.service_sms_created)
+        super.onCreate()
+    }
 
     @Inject lateinit var smsSender: SmsSender
 

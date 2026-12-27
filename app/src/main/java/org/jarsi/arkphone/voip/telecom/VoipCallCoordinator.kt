@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.DisconnectError
 import org.jarsi.arkphone.telecom.InCallAudioController
 import org.jarsi.arkphone.telecom.SpeakerRoutes
@@ -169,6 +170,10 @@ class VoipCallCoordinator(
     }
 
     private fun beginAnswer(call: ActiveCall, system: Boolean): CompletableDeferred<Boolean> {
+        if (DIAG) record(E.call_answer) {
+            localId(call.handle.id)
+            flag(K.system, system)
+        }
         if (active !== call || call.direction != VoipCallDirection.INCOMING ||
             call.session.state.value is VoipCallState.Ended
         ) return CompletableDeferred(false)
@@ -195,21 +200,38 @@ class VoipCallCoordinator(
     }
 
     private fun requestService(call: ActiveCall, microphone: Boolean, complete: (Boolean) -> Unit) {
+        if (DIAG && call.serviceTimer?.isActive == true) record(E.timer_service_cancel) {
+            localId(call.handle.id)
+        }
         call.serviceTimer?.cancel()
         var delivered = false
         fun result(ok: Boolean) {
             if (delivered || active !== call || call.session.state.value is VoipCallState.Ended) return
             if (!microphone && call.answering != null) return
             delivered = true
+            if (DIAG && call.serviceTimer?.isActive == true) record(E.timer_service_cancel) {
+                localId(call.handle.id)
+            }
             call.serviceTimer?.cancel()
             val ready = ok && (!microphone || hasMicPermission())
+            if (DIAG) record(E.service_ready) {
+                localId(call.handle.id)
+                flag(K.microphone, microphone)
+                flag(K.ready, ready)
+            }
             if (microphone) call.microphoneReady = ready
             if (!ready) call.session.microphoneFailed()
             complete(ready)
         }
         // Bound both a swallowed start and a lost delivery below Telecom's 5 s callback limit.
+        if (DIAG) record(E.timer_service_arm) {
+            localId(call.handle.id)
+            flag(K.microphone, microphone)
+            num(K.timeoutMs, 3000)
+        }
         call.serviceTimer = scope.launch {
             delay(3_000)
+            if (DIAG) record(E.timer_service_fire) { localId(call.handle.id) }
             Log.w(TAG, "ARK service delivery timed out microphone=$microphone")
             result(false)
         }
@@ -217,6 +239,10 @@ class VoipCallCoordinator(
             ui.startCallService(call.handle, microphone, ::result)
         } catch (e: RuntimeException) {
             if (delivered) throw e
+            if (DIAG) record(E.service_refused) {
+                localId(call.handle.id)
+                failure(e)
+            }
             Log.w(TAG, "ARK service request refused", e)
             result(false)
         }
@@ -228,20 +254,30 @@ class VoipCallCoordinator(
     override fun canStartCall(): Boolean = hasMicPermission()
 
     override fun startCall(link: ArkLink, onFallbackToCarrier: () -> Unit): Boolean {
+        if (DIAG) record(E.call_outgoing) {
+            peer(link.code)
+            flag(K.busy, active != null)
+        }
         Log.i(TAG, "ARK startCall to=${link.code} active=${active != null}")
         if (active != null) return false
         if (heldForRestore) {
+            if (DIAG) record(E.call_restore)
             Log.i(TAG, "ARK startCall refused: restore in progress")
             return false
         }
         // Without microphone permission there is no usable internet call to offer.
         if (!canStartCall()) {
+            if (DIAG) record(E.call_no_mic)
             Log.i(TAG, "ARK startCall refused: no mic permission")
             return false
         }
         val id = java.util.UUID.randomUUID().toString()
         val sessionScope = newSessionScope()
         val session = sessionFactory.create(link.code, null, emptyList(), -1L, null, false, sessionScope)
+        if (DIAG) record(E.call_bind) {
+            localId(id)
+            ref(K.session, session)
+        }
         val actions = SessionActions(session)
         val handle = VoipCallHandle(
             id = id,
@@ -260,6 +296,7 @@ class VoipCallCoordinator(
         // resumes — the callback must find the call it is failing.
         active = call
         if (!addToTelecom(call)) {
+            if (DIAG) record(E.call_refused) { localId(id) }
             Log.i(TAG, "ARK startCall telecom refused")
             active = null
             sessionScope.cancel()
@@ -289,10 +326,25 @@ class VoipCallCoordinator(
         session.prepare()
         scope.launch {
             // The screen is already up; the pre-check runs behind it.
+            val began = traceTime()
+            if (DIAG) record(E.timer_reach_arm) {
+                localId(call.handle.id)
+                peer(link.code)
+                num(K.timeoutMs, VOIP_REACH_TIMEOUT_MS)
+            }
             val reachable = runCatching { reachCheck(link.code, VOIP_REACH_TIMEOUT_MS) }
                 .getOrDefault(false)
+            if (DIAG) record(E.timer_reach_done) {
+                localId(call.handle.id)
+                flag(K.reachable, reachable)
+                since(began)
+            }
             if (active !== call) return@launch
             if (!reachable) {
+                if (DIAG) record(E.fallback_reach) {
+                    localId(call.handle.id)
+                    since(began)
+                }
                 fallBack(call)
                 return@launch
             }
@@ -307,9 +359,21 @@ class VoipCallCoordinator(
      * the carrier, so this phone still rings — just not over ARK.
      */
     fun onIncoming(call: IncomingArkCall) {
+        if (DIAG) record(E.call_incoming) {
+            peer(call.fromCode)
+            callId(call.callId)
+            flag(K.busy, active != null)
+        }
         Log.i(TAG, "ARK onIncoming from=${call.fromCode} active=${active != null}")
-        if (active != null) return
+        if (active != null) {
+            if (DIAG) record(E.call_drop_busy) { callId(call.callId) }
+            return
+        }
         if (heldForRestore) {
+            if (DIAG) record(E.call_drop_restore) {
+                callId(call.callId)
+                flag(K.busy, active != null)
+            }
             Log.i(TAG, "ARK onIncoming dropped: restore in progress")
             return
         }
@@ -318,13 +382,27 @@ class VoipCallCoordinator(
             // A cold-start flush can beat Room's first link emission, and an
             // unlinked verdict off an empty cache would drop a legitimate
             // call the worker has already dequeued.
+            val began = traceTime()
+            if (DIAG) record(E.call_wait_links) { callId(call.callId) }
             awaitLinkCache()
+            if (DIAG) record(E.call_links) {
+                callId(call.callId)
+                since(began)
+            }
             if (!arkCallsEnabled()) {
+                if (DIAG) record(E.call_drop_disabled) {
+                    callId(call.callId)
+                    flag(K.busy, active != null)
+                }
                 Log.i(TAG, "ARK onIncoming dropped: internet calls disabled")
                 return@launch
             }
             // Preserve admission policy. Recheck at answer and after promotion.
             if (!hasMicPermission()) {
+                if (DIAG) record(E.call_drop_mic) {
+                    callId(call.callId)
+                    flag(K.busy, active != null)
+                }
                 Log.i(TAG, "ARK onIncoming dropped: no mic permission")
                 return@launch
             }
@@ -333,6 +411,10 @@ class VoipCallCoordinator(
             if (number == null && nickname == null) {
                 // Knowing the code is not an invitation: without a local link
                 // this account has no business ringing this phone.
+                if (DIAG) record(E.call_drop_unlinked) {
+                    callId(call.callId)
+                    flag(K.busy, active != null)
+                }
                 Log.i(TAG, "ARK onIncoming dropped: no local link")
                 return@launch
             }
@@ -340,6 +422,10 @@ class VoipCallCoordinator(
             // must not silence a linked caller.
             val blocked = runCatching { blockCheck(number) }.getOrDefault(false)
             if (blocked) {
+                if (DIAG) record(E.call_drop_blocked) {
+                    callId(call.callId)
+                    flag(K.busy, active != null)
+                }
                 Log.i(TAG, "ARK onIncoming dropped: blocked")
                 return@launch
             }
@@ -347,8 +433,17 @@ class VoipCallCoordinator(
             // taken the hold — or come and gone — while the link cache or
             // the rules were loading.
             if (active != null || heldForRestore || generation != restoreGeneration) {
+                if (DIAG) record(E.call_drop_changed) {
+                    callId(call.callId)
+                    flag(K.busy, active != null)
+                }
                 Log.i(TAG, "ARK onIncoming dropped: restore during admission")
                 return@launch
+            }
+            if (DIAG) record(E.call_admit) {
+                callId(call.callId)
+                phone(number)
+                since(began)
             }
             ring(call, number, nickname)
         }
@@ -366,6 +461,10 @@ class VoipCallCoordinator(
             call.technicalEnds,
             sessionScope,
         )
+        if (DIAG) record(E.call_bind) {
+            localId(id)
+            ref(K.session, session)
+        }
         val actions = SessionActions(session)
         val handle = VoipCallHandle(
             id = id,
@@ -386,6 +485,10 @@ class VoipCallCoordinator(
         actions.call = activeCall
         active = activeCall
         if (!addToTelecom(activeCall)) {
+            if (DIAG) record(E.call_incoming_refused) {
+                localId(id)
+                callId(call.callId)
+            }
             Log.i(TAG, "ARK onIncoming telecom refused")
             active = null
             sessionScope.cancel()
@@ -405,7 +508,14 @@ class VoipCallCoordinator(
         scope.launch {
             // Telecom starts watching for CallStyle when registration completes.
             // Posting before that point can miss the five-second delegation window.
+            if (DIAG) record(E.timer_registration_arm) {
+                localId(id)
+                num(K.timeoutMs, 5000)
+            }
             val registered = withTimeoutOrNull(5_000) { activeCall.registered.await() }
+            if (DIAG) record(if (registered == null) E.timer_registration_fire else E.timer_registration_cancel) {
+                localId(id)
+            }
             if (active !== activeCall || activeCall.answering != null) return@launch
             if (registered == null) {
                 session.microphoneFailed()
@@ -415,6 +525,10 @@ class VoipCallCoordinator(
                 if (ready) {
                     session.notifyRinging()
                     ui.openCallScreen()
+                    if (DIAG) record(E.call_ringing) {
+                        localId(id)
+                        callId(call.callId)
+                    }
                     Log.i(TAG, "ARK incoming ringing id=$id")
                 }
             }
@@ -424,12 +538,20 @@ class VoipCallCoordinator(
     private fun attachAudio(call: ActiveCall) {
         ui.attachAudioControls(object : InCallAudioController {
             override fun applyMuted(muted: Boolean) {
+                if (DIAG) record(E.audio_mute) {
+                    localId(call.handle.id)
+                    flag(K.muted, muted)
+                }
                 call.muted = muted
                 call.session.setMicEnabled(!muted)
                 ui.audioStateChanged(muted, call.speaker, call.earpiece)
             }
 
             override fun applyRoute(speaker: Boolean) {
+                if (DIAG) record(E.audio_speaker) {
+                    localId(call.handle.id)
+                    flag(K.speaker, speaker)
+                }
                 call.followAutomaticRoute = false
                 call.speaker = speaker
                 call.earpiece = !speaker
@@ -438,6 +560,7 @@ class VoipCallCoordinator(
             }
 
             override fun requestAutomaticSpeaker() {
+                if (DIAG) record(E.audio_auto) { localId(call.handle.id) }
                 if (active !== call || call.routes?.canSwitch != true) return
                 call.followAutomaticRoute = true
                 telecom.requestAutomaticSpeaker(call.handle.id)
@@ -460,6 +583,11 @@ class VoipCallCoordinator(
         onRoutes = routes@{ snapshot ->
             if (active !== call) return@routes
             call.routes = snapshot
+            if (DIAG) record(E.audio_routes) {
+                localId(call.handle.id)
+                flag(K.speaker, snapshot.speaker)
+                flag(K.earpiece, snapshot.earpiece)
+            }
             if (call.followAutomaticRoute) {
                 call.speaker = snapshot.speaker
                 call.earpiece = snapshot.earpiece
@@ -474,8 +602,10 @@ class VoipCallCoordinator(
     private fun onTelecomFailed(call: ActiveCall) {
         if (active !== call) return
         call.telecomFailed = true
+        if (DIAG) record(E.call_telecom_failed) { localId(call.handle.id) }
         Log.i(TAG, "ARK telecom failed id=${call.handle.id}")
         if (call.direction == VoipCallDirection.OUTGOING && !call.answered) {
+            if (DIAG) record(E.fallback_telecom) { localId(call.handle.id) }
             fallBack(call)
         } else {
             call.session.hangUp()
@@ -487,11 +617,13 @@ class VoipCallCoordinator(
             call.ringbackJob = scope.launch {
                 call.session.peerRinging.collect { ringing ->
                     if (ringing) {
+                        if (DIAG) record(E.audio_ringback_start) { localId(call.handle.id) }
                         ringback.start()
                         // An audibly ringing call has earned a human answer
                         // window; the connect timeout would cut it mid-ring.
                         armConnectTimeout(call, VOIP_RING_TIMEOUT_MS)
                     } else {
+                        if (DIAG) record(E.audio_ringback_stop) { localId(call.handle.id) }
                         ringback.stop()
                     }
                 }
@@ -503,17 +635,30 @@ class VoipCallCoordinator(
                     call.session.microphoneFailed()
                     return@collect
                 }
+                if (DIAG) record(E.call_state) {
+                    localId(call.handle.id)
+                    callState(state)
+                }
                 call.handle.onState(state)
                 if (state == VoipCallState.InCall) telecom.setActive(call.handle.id)
                 ui.changed()
                 when (state) {
                     VoipCallState.InCall -> {
                         call.answered = true
+                        if (DIAG && call.timeoutJob?.isActive == true) record(E.timer_call_cancel) {
+                            localId(call.handle.id)
+                        }
                         call.timeoutJob?.cancel()
                         ui.showOngoing(call.handle)
                     }
                     is VoipCallState.Ended ->
-                        if (shouldFallBack(call, state.reason)) fallBack(call) else finish(call)
+                        if (shouldFallBack(call, state.reason)) {
+                            if (DIAG) record(E.fallback_end) {
+                                localId(call.handle.id)
+                                reason(state.reason)
+                            }
+                            fallBack(call)
+                        } else finish(call)
                     else -> Unit
                 }
             }
@@ -530,11 +675,27 @@ class VoipCallCoordinator(
             reason !in DELIBERATE_END_REASONS
 
     private fun armConnectTimeout(call: ActiveCall, timeoutMs: Long = VOIP_CONNECT_TIMEOUT_MS) {
+        if (DIAG && call.timeoutJob?.isActive == true) record(E.timer_call_cancel) {
+            localId(call.handle.id)
+        }
         call.timeoutJob?.cancel()
+        if (DIAG) record(E.timer_call_arm) {
+            localId(call.handle.id)
+            num(K.timeoutMs, timeoutMs)
+            choice(K.direction, call.direction)
+        }
         call.timeoutJob = scope.launch {
             delay(timeoutMs)
+            if (DIAG) record(E.timer_call_fire) {
+                localId(call.handle.id)
+                num(K.timeoutMs, timeoutMs)
+            }
             if (active !== call || call.answered) return@launch
             if (call.direction == VoipCallDirection.OUTGOING) {
+                if (DIAG) record(E.fallback_timeout) {
+                    localId(call.handle.id)
+                    num(K.timeoutMs, timeoutMs)
+                }
                 fallBack(call)
             } else {
                 // The callee's guard on a ring nothing ever ended: the phone
@@ -576,14 +737,27 @@ class VoipCallCoordinator(
             return
         }
         active = null
+        if (DIAG) record(E.call_finish) {
+            localId(call.handle.id)
+            flag(K.answered, call.answered)
+            flag(K.registered, call.registered.isCompleted)
+        }
+        if (DIAG && call.registered.isActive) record(E.timer_registration_abort) { localId(call.handle.id) }
         call.registered.cancel()
         call.answering?.complete(false)
+        if (DIAG && call.serviceTimer?.isActive == true) record(E.timer_service_cancel) {
+            localId(call.handle.id)
+        }
         call.serviceTimer?.cancel()
+        if (DIAG && call.timeoutJob?.isActive == true) record(E.timer_call_cancel) {
+            localId(call.handle.id)
+        }
         call.timeoutJob?.cancel()
         call.stateJob?.cancel()
         // Cancel before the stop: a collect still running could restart the
         // tone over a call that is already gone.
         call.ringbackJob?.cancel()
+        if (DIAG) record(E.audio_ringback_stop) { localId(call.handle.id) }
         ringback.stop()
         call.sessionScope.cancel()
         telecom.remove(call.handle.id) { afterTelecomReleased?.invoke() }
@@ -628,8 +802,18 @@ class VoipCallCoordinator(
         scope.launch {
             // A feed that completes (the default is empty) is no carrier call
             // either: first() would throw past the timeout and lose the row.
+            if (DIAG) record(E.timer_grace_arm) {
+                phone(record.number)
+                num(K.timeoutMs, CARRIER_FALLBACK_GRACE_MS)
+            }
+            val started = traceTime()
             val carrierCaller = withTimeoutOrNull(CARRIER_FALLBACK_GRACE_MS) {
                 carrierCallRinging.firstOrNull { number -> isSameCaller(record.number, number) }
+            }
+            if (DIAG) record(E.timer_grace_done) {
+                phone(record.number)
+                flag(K.matched, carrierCaller != null)
+                since(started)
             }
             if (carrierCaller != null) {
                 Log.i(TAG, "ARK row dropped: carrier call from the same caller")

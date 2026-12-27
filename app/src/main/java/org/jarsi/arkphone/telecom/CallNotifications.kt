@@ -27,6 +27,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.di.ApplicationScope
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.ui.incall.InCallActivity
 import org.jarsi.arkphone.util.preferSmallIcon
 import org.jarsi.arkphone.voip.VoipCallGateway
@@ -249,6 +250,32 @@ class CallNotifications internal constructor(
         )
         val high = !screenVisible && info.viaArkCall && (screenLockedOrOff() || arkBanner)
         val channel = incomingChannel(high, silentRing, quiet = false, system = plan.system)
+        if (DIAG) {
+            record(E.ring_plan) {
+                localId(info.id)
+                phone(info.number)
+                flag(K.ark, info.viaArkCall)
+                channel(channel)
+                flag(K.high, high)
+                flag(K.banner, arkBanner)
+                flag(K.waiting, waiting)
+                flag(K.silent, silentRing)
+                flag(K.system, plan.system)
+                flag(K.sound, plan.sound)
+                flag(K.vibrate, plan.vibrate)
+                num(K.mode, audio.mode)
+                num(K.ringer, audio.ringerMode)
+                num(K.ringVolume, audio.getStreamVolume(AudioManager.STREAM_RING))
+                num(K.notificationVolume, audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION))
+                num(K.filter, notificationManager.currentInterruptionFilter)
+                val actual = notificationManager.getNotificationChannel(channel)
+                num(K.importance, actual?.importance)
+                flag(K.bypass, actual?.canBypassDnd())
+                flag(K.channelSound, actual?.let { it.sound != null })
+                flag(K.channelVibrate, actual?.shouldVibrate())
+            }
+            observeFilter(info.id, info.number)
+        }
         // For ARK this is the service's phoneCall promotion. Neither the
         // standalone player nor the announcement may precede it.
         postRing(info, channel, quiet = false, system = plan.system || waiting, post = post ?: ::notify)
@@ -261,6 +288,7 @@ class CallNotifications internal constructor(
     private var lockWatcher: RingWatcher? = null
 
     fun callScreenVisible(visible: Boolean) {
+        if (DIAG) record(E.ring_screen) { flag(K.visible, visible) }
         if (screenVisible == visible) return
         screenVisible = visible
         lockWatcher?.run()
@@ -444,6 +472,16 @@ class CallNotifications internal constructor(
             }
             .build()
             .apply { if (!display && !quiet && !update) flags = flags or Notification.FLAG_INSISTENT }
+            .also { notice ->
+                if (DIAG) record(E.notification_incoming) {
+                    localId(info.id)
+                    channel(notice.channelId)
+                    num(K.flags, notice.flags)
+                    flag(K.update, update)
+                    flag(K.quiet, quiet)
+                    flag(K.fullScreen, withFullScreenIntent)
+                }
+            }
     }
 
     /**
@@ -488,6 +526,7 @@ class CallNotifications internal constructor(
     }
 
     fun showOngoingCall(info: CallInfo) {
+        if (DIAG) record(E.notification_ongoing) { localId(info.id) }
         player.stop()
         stopWatching()
         visibleId = info.id
@@ -496,6 +535,7 @@ class CallNotifications internal constructor(
 
     /** When call waiting ends, keep the original call operable over the lock. */
     fun callEnded(id: String, calls: List<CallInfo>) {
+        if (DIAG) record(E.ring_end) { localId(id) }
         player.stop(id)
         if (visibleId != null && visibleId != id) return
         val remaining = calls.filter { it.id != id && it.status.isOffHook }
@@ -508,9 +548,11 @@ class CallNotifications internal constructor(
         visibleId = null
         stopWatching()
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+        if (DIAG) record(E.notification_call_cancel) { num(K.id, NOTIFICATION_ID) }
     }
 
     fun stopRinging(id: String) {
+        if (DIAG) record(E.ring_stop) { localId(id) }
         player.stop(id)
         if (visibleId == id && lockWatcher != null) {
             runCatching { clear() }
@@ -522,6 +564,7 @@ class CallNotifications internal constructor(
      *  with the cancel, and the DEFAULT-importance re-post stays in the status
      *  bar instead of heads-upping duplicate buttons over the call screen. */
     fun silenceRinging(info: CallInfo) {
+        if (DIAG) record(E.ring_silence) { localId(info.id) }
         player.stop(info.id)
         if (visibleId != null && visibleId != info.id) return
         clear()
@@ -544,15 +587,26 @@ class CallNotifications internal constructor(
 
     private fun notify(notification: Notification) {
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return
+        if (!manager.areNotificationsEnabled()) {
+            if (DIAG) record(E.notification_call_disabled) { channel(notification.channelId) }
+            return
+        }
         try {
             @Suppress("MissingPermission")
             manager.notify(NOTIFICATION_ID, notification)
+            if (DIAG) record(E.notification_call_post) {
+                num(K.id, NOTIFICATION_ID)
+                channel(notification.channelId)
+                num(K.flags, notification.flags)
+                localId(visibleId)
+            }
         } catch (e: IllegalArgumentException) {
             // A late survivor update can race service removal. A standalone
             // CallStyle without an FGS or FSI is rejected by Android.
+            if (DIAG) record(E.notification_call_error) { failure(e) }
             android.util.Log.w("ArkPhone", "Call notification update rejected", e)
         } catch (e: SecurityException) {
+            if (DIAG) record(E.notification_call_error) { failure(e) }
             android.util.Log.w("ArkPhone", "Call notification access revoked", e)
         }
     }

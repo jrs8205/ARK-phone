@@ -25,6 +25,7 @@ import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.ContactsRepository
 import org.jarsi.arkphone.di.ApplicationScope
 import org.jarsi.arkphone.di.IoDispatcher
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.util.preferSmallIcon
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -158,13 +159,20 @@ class MissedCallNotifier @Inject constructor(
             )
         }
         if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            val notification = builder.build()
             @Suppress("MissingPermission")
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            if (DIAG) record(E.notification_missed_post) {
+                num(K.id, NOTIFICATION_ID)
+                channel(notification.channelId)
+                num(K.flags, notification.flags)
+            }
         }
     }
 
     private fun cancelNotification() {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+        if (DIAG) record(E.notification_missed_cancel) { num(K.id, NOTIFICATION_ID) }
     }
 
     private fun ensureChannel() {

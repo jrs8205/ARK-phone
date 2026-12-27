@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -39,11 +40,13 @@ class OkHttpArkHttp(private val client: OkHttpClient) : ArkHttp {
             val builder = configure(Request.Builder().url(url))
             bearer?.let { builder.header("Authorization", "Bearer $it") }
             client.newCall(builder.build()).execute().use { response ->
+                if (DIAG) clockResponse(response)
                 ArkHttpResponse(response.code, response.body.string())
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (DIAG) record(E.http_failure) { failure(e) }
             null
         }
     }

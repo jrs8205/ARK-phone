@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Marcar un problema</string>
+    <string name="diag_share">Compartir registro de diagnóstico</string>
+    <string name="diag_clear">Borrar registro de diagnóstico</string>
+    <string name="diag_number">Marca %1$d guardada</string>
+    <string name="diag_question">¿Borrar el registro y el archivo compartido?</string>
+    <string name="diag_cancel">Cancelar</string>
+    <string name="diag_cleared">Registro borrado</string>
+    <string name="diag_error">Registro no disponible</string>
+    <string-array name="diag_categories">
+        <item>La llamada ARK no sonó</item>
+        <item>Llamada por el operador</item>
+        <item>No dejó de sonar</item>
+        <item>Sin tono de llamada</item>
+        <item>Sin vibración</item>
+        <item>Sin audio en la llamada</item>
+        <item>Se cortó la llamada</item>
+        <item>La aplicación se cerró o se bloqueó</item>
+        <item>Otro problema</item>
+    </string-array>
+</resources>

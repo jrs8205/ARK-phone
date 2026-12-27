@@ -15,6 +15,7 @@ import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.data.model.BlockedCallAction
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.di.ApplicationScope
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.ui.incall.InCallActivity
 import javax.inject.Inject
 
@@ -43,6 +44,7 @@ class ArkInCallService : InCallService() {
     private val silentlyBlocked = mutableMapOf<String, Pair<String, Long>>()
 
     override fun onCreate() {
+        if (DIAG) record(E.service_incall_created)
         super.onCreate()
         callController.attachAudioController(
             AudioControllerOwner.CARRIER,
@@ -60,9 +62,11 @@ class ArkInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        if (DIAG) record(E.service_incall_destroyed)
         callbacksByCall.forEach { (call, callback) -> call.unregisterCallback(callback) }
         callbacksByCall.clear()
         handlesByCall.values.forEach {
+            if (DIAG) record(E.carrier_teardown) { localId(it.id) }
             carrierRingAlerts.end(it.id)
             // A service teardown may be the only removal callback we get.
             callController.onCallRemoved(it.id)
@@ -76,13 +80,28 @@ class ArkInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
         callNotifications.ensureChannels()
         val handle = TelecomCallHandle(call)
+        if (DIAG) record(E.carrier_added) {
+            localId(handle.id)
+            carrier(call.details)
+            num(K.state, handle.telecomState)
+        }
         handlesByCall[call] = handle
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
+                if (DIAG) record(E.carrier_state) {
+                    localId(handle.id)
+                    num(K.state, state)
+                    carrier(call.details)
+                }
                 if (handlesByCall[call] === handle) publishUpdate(handle)
             }
-            override fun onDetailsChanged(call: Call, details: Call.Details) =
+            override fun onDetailsChanged(call: Call, details: Call.Details) {
+                if (DIAG) record(E.carrier_details) {
+                    localId(handle.id)
+                    carrier(details)
+                }
                 callController.onCallChanged()
+            }
         }
         call.registerCallback(callback)
         callbacksByCall[call] = callback
@@ -93,6 +112,10 @@ class ArkInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         callbacksByCall.remove(call)?.let(call::unregisterCallback)
         handlesByCall.remove(call)?.let { handle ->
+            if (DIAG) record(E.carrier_removed) {
+                localId(handle.id)
+                carrier(call.details)
+            }
             carrierRingAlerts.end(handle.id)
             lastStatus.remove(handle.id)
             callerAnnouncer.onRingingStopped(handle.id)
@@ -106,11 +129,17 @@ class ArkInCallService : InCallService() {
 
     override fun onSilenceRinger() {
         val ringing = callController.calls.value.filter { it.status == CallStatus.RINGING && !it.viaArkCall }
+        if (DIAG) record(E.ring_silence_telecom) { num(K.count, ringing.size) }
         Log.i(TAG, "Ring silence source=telecom")
         ringing.forEach(ringSilencer::silenceRinging)
     }
 
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
+        if (DIAG) record(E.audio_carrier) {
+            flag(K.muted, audioState.isMuted)
+            num(K.route, audioState.route)
+            num(K.routes, audioState.supportedRouteMask)
+        }
         callController.onAudioStateChanged(
             muted = audioState.isMuted,
             speakerOn = audioState.route == CallAudioState.ROUTE_SPEAKER,
@@ -158,6 +187,11 @@ class ArkInCallService : InCallService() {
         val ring = carrierRingAlerts.begin(info.id)
         appScope.launch {
             val decision = ruleEvaluator.evaluate(info.number, info.simAccountId)
+            if (DIAG) record(E.carrier_rules) {
+                localId(info.id)
+                flag(K.blocked, decision.block)
+                choice(K.action, settingsCache.current.blockedCallAction)
+            }
             val stillRinging = callController.calls.value
                 .firstOrNull { it.id == info.id }?.status == CallStatus.RINGING
             if (!stillRinging || carrierRingAlerts.current(info.id) !== ring) return@launch
@@ -181,6 +215,10 @@ class ArkInCallService : InCallService() {
                 return@launch
             }
             val settings = settingsCache.current
+            if (DIAG) record(E.carrier_ring) {
+                localId(info.id)
+                choice(K.announce, settings.announceMode)
+            }
             Log.i(
                 TAG,
                 "Ring channel decision: mode=${settings.announceMode} rule=${decision.details}",

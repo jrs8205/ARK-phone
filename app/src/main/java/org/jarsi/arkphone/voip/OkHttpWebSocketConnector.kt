@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -28,23 +29,37 @@ class OkHttpWebSocketConnector(
             // control character) is a failed connect, not a crash of the
             // startup coroutine; reported on a dispatcher thread like any
             // other transport failure.
+            if (DIAG) record(E.socket_invalid_request) { failure(e) }
             client.dispatcher.executorService.execute { onClosed(FAILURE_CLOSE, e.message.orEmpty()) }
             return DeadHandle
         }
-        val socket = client.newWebSocket(
-            request,
-            object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) = onOpen()
-                override fun onMessage(webSocket: WebSocket, text: String) = onText(text)
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
-                    onClosed(code, reason)
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                    onClosed(FAILURE_CLOSE, t.message.orEmpty())
-            },
-        )
+        val listener = object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) = onOpen()
+            override fun onMessage(webSocket: WebSocket, text: String) = onText(text)
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
+                onClosed(code, reason)
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+                onClosed(FAILURE_CLOSE, t.message.orEmpty())
+        }
+        if (DIAG) record(E.socket_dispatch) {
+            num(K.queued, client.dispatcher.queuedCallsCount())
+            num(K.runningCalls, client.dispatcher.runningCallsCount())
+        }
+        val socket = client.newWebSocket(request, if (DIAG) observeSocket(listener) else listener)
+        if (DIAG) record(E.socket_submitted) {
+            ref(K.transport, socket)
+            num(K.queued, client.dispatcher.queuedCallsCount())
+        }
         return object : WebSocketHandle {
             override fun send(text: String): Boolean = socket.send(text)
-            override fun close() { socket.close(NORMAL_CLOSE, null) }
+            override fun close() {
+                val accepted = socket.close(NORMAL_CLOSE, null)
+                if (DIAG) record(E.socket_local_close) {
+                    ref(K.transport, socket)
+                    num(K.code, NORMAL_CLOSE)
+                    flag(K.accepted, accepted)
+                }
+            }
         }
     }
 

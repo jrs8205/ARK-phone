@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jarsi.arkphone.di.ApplicationScope
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.voip.ArkCallAdmission
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,15 +28,19 @@ class BackupRecoveryStartup @Inject constructor(
     /** Call on the main thread, before the VoIP engine starts. */
     fun onAppStart() {
         val held = admission.holdForRestore()
+        val began = traceTime()
+        if (DIAG) record(E.app_recovery) { flag(K.held, held) }
         scope.launch {
             try {
                 store.recoverInterruptedRestore()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (DIAG) record(E.app_recovery_failure) { failure(e) }
                 Log.w(TAG, "ARK restore recovery failed", e)
             } finally {
                 if (held) withContext(NonCancellable) { admission.releaseRestoreHold() }
+                if (DIAG) record(E.app_recovery_done) { since(began) }
             }
         }
     }

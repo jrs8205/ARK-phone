@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.app.NotificationManager
 import android.media.AudioManager
 
@@ -55,6 +56,12 @@ internal class IncomingRingPlayer(private val output: RingOutput) {
     private var current: Ring? = null
 
     fun start(id: String, plan: RingPlan) {
+        if (DIAG) record(E.ring_request) {
+            localId(id)
+            flag(K.system, plan.system)
+            flag(K.sound, plan.sound)
+            flag(K.vibrate, plan.vibrate)
+        }
         stop()
         if (plan.system || (!plan.sound && !plan.vibrate)) return
         val ring = Ring(id, plan.vibrate)
@@ -62,12 +69,18 @@ internal class IncomingRingPlayer(private val output: RingOutput) {
         if (plan.vibrate) output.vibrate()
         if (plan.sound) output.prepare { tone ->
             if (current !== ring || !output.canPlay()) {
+                if (DIAG) record(E.ring_discard) {
+                    localId(id)
+                    flag(K.current, current === ring)
+                }
                 tone.release()
             } else {
                 ring.tone = tone
                 try {
                     tone.play()
+                    if (DIAG) record(E.ring_play) { localId(id) }
                 } catch (_: RuntimeException) {
+                    if (DIAG) record(E.ring_play_failed) { localId(id) }
                     ring.tone = null
                     tone.release()
                 }
@@ -81,6 +94,11 @@ internal class IncomingRingPlayer(private val output: RingOutput) {
 
     fun stop() {
         val ring = current ?: return
+        if (DIAG) record(E.ring_release) {
+            localId(ring.id)
+            flag(K.vibrate, ring.vibrating)
+            flag(K.sound, ring.tone != null)
+        }
         current = null
         if (ring.vibrating) output.stopVibrating()
         ring.tone?.release()

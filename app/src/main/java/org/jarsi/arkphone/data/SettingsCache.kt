@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.data
 
+import org.jarsi.arkphone.diagnostics.*
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,25 @@ class SettingsCache @Inject constructor(
                 // already be readable — signaling from an upstream onEach
                 // handed out the default (v1.4.1's loud "voice only").
                 state.value = settings
+                if (DIAG) record(E.settings_snapshot) {
+                    choice(K.announce, settings.announceMode)
+                    num(K.intervalSeconds, settings.announceIntervalSeconds)
+                    flag(K.whatsApp, settings.announceWhatsApp)
+                    flag(K.speaker, settings.answerOnSpeaker)
+                    flag(K.ark, settings.arkInternetCallsEnabled)
+                    flag(K.all, settings.blockAllCallers)
+                    flag(K.hidden, settings.blockHiddenNumbers)
+                    flag(K.unknown, settings.blockUnknownCallers)
+                    flag(K.repeatAllowed, settings.allowRepeatCallers)
+                    num(K.repeatMinutes, settings.repeatCallerWindowMinutes)
+                    flag(K.favorites, settings.alwaysAllowFavorites)
+                    flag(K.schedule, settings.blockingScheduleEnabled)
+                    flag(K.simLimited, settings.blockingSimAccountId != null)
+                    choice(K.action, settings.blockedCallAction)
+                    num(K.prefixes, settings.blockedPrefixes.size)
+                    num(K.allowed, settings.allowedNumbers.size)
+                    num(K.blocked, settings.blockedNumbers.size)
+                }
                 if (!firstLoad.isCompleted) {
                     // No allowed numbers or prefixes in the log line — the
                     // whole data class would print them in plain text.

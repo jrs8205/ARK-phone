@@ -13,6 +13,7 @@ import androidx.core.app.TaskStackBuilder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.jarsi.arkphone.MainActivity
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.ui.conversation.ConversationActivity
 import org.jarsi.arkphone.util.preferSmallIcon
 import javax.inject.Inject
@@ -82,14 +83,20 @@ class AndroidMessageNotifier @Inject constructor(
             .addAction(markReadAction(threadId))
         if (verificationCode != null) builder.addAction(copyAction(threadId, verificationCode))
         if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            val notification = builder.build()
             @Suppress("MissingPermission")
-            NotificationManagerCompat.from(context)
-                .notify(notificationIdFor(threadId), builder.build())
+            NotificationManagerCompat.from(context).notify(notificationIdFor(threadId), notification)
+            if (DIAG) record(E.notification_message_post) {
+                num(K.id, notificationIdFor(threadId))
+                channel(notification.channelId)
+                num(K.flags, notification.flags)
+            }
         }
     }
 
     override fun cancelThread(threadId: Long) {
         NotificationManagerCompat.from(context).cancel(notificationIdFor(threadId))
+        if (DIAG) record(E.notification_message_cancel) { num(K.id, notificationIdFor(threadId)) }
     }
 
     private fun ensureChannel() {

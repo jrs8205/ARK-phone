@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
@@ -20,6 +21,16 @@ import javax.inject.Inject
  */
 @AndroidEntryPoint
 class ArkCallScreeningService : CallScreeningService() {
+    override fun onDestroy() {
+        if (DIAG) record(E.service_screening_destroyed)
+        super.onDestroy()
+    }
+
+    override fun onCreate() {
+        if (DIAG) record(E.service_screening_created)
+        super.onCreate()
+    }
+
 
     companion object {
         private const val TAG = "ArkPhone"
@@ -34,6 +45,7 @@ class ArkCallScreeningService : CallScreeningService() {
     @Inject @ApplicationScope lateinit var scope: CoroutineScope
 
     override fun onScreenCall(callDetails: Call.Details) {
+        if (DIAG) record(E.carrier_screen) { carrier(callDetails) }
         // Below Q the platform only screens incoming calls and has no
         // direction API; on Q+ make sure we never touch outgoing calls.
         val incoming = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
@@ -50,6 +62,11 @@ class ArkCallScreeningService : CallScreeningService() {
             )
             // The cache is warm after evaluate() awaited it.
             val action = settingsCache.current.blockedCallAction
+            if (DIAG) record(E.carrier_screen_result) {
+                phone(number)
+                flag(K.blocked, decision.block)
+                choice(K.action, action)
+            }
             Log.i(TAG, "Screening decision: action=$action ${decision.details}")
             val response = if (decision.block && action == BlockedCallAction.REJECT) {
                 blockedCallNotifier.onCallBlocked(number)

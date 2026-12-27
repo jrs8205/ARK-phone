@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import org.jarsi.arkphone.data.ArkIdentityRepository
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.voip.ArkAccountClient
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,10 +34,16 @@ class FcmTokenSync @Inject constructor(
             // registration that had already read a null token — the marker
             // then said "worker has it" about a token the worker never saw,
             // and the phone stayed unwakeable.
+            if (DIAG) record(E.push_pending)
             pending.value = token
             return false
         }
-        if (identityRepository.syncedFcmToken.first() == token) return true
+        if (identityRepository.syncedFcmToken.first() == token) {
+            if (DIAG) record(E.push_already_synced) { peer(identity.code) }
+            return true
+        }
+        val started = traceTime()
+        if (DIAG) record(E.push_post) { peer(identity.code) }
         val posted = accountClient.updateFcmToken(
             token,
             "${identity.code}.${identity.deviceToken}",
@@ -44,6 +51,13 @@ class FcmTokenSync @Inject constructor(
         // A backup restore can swap the identity while the POST is on the
         // wire; the marker is written only if the identity is still the one
         // posted for, checked inside the same edit.
-        return posted && identityRepository.markFcmTokenSynced(identity, token)
+        val synced = posted && identityRepository.markFcmTokenSynced(identity, token)
+        if (DIAG) record(E.push_result) {
+            peer(identity.code)
+            flag(K.posted, posted)
+            flag(K.ok, synced)
+            since(started)
+        }
+        return synced
     }
 }

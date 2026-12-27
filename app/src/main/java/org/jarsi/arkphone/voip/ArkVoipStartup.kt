@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jarsi.arkphone.data.ArkIdentity
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.ProximityController
 
 /**
@@ -32,6 +33,7 @@ class ArkVoipStartup(
     private var started = false
 
     override fun onAppStart() {
+        if (DIAG) record(E.engine_start) { flag(K.reused, started) }
         if (started) return
         started = true
         scope.launch { engine.incomingCalls.collect(onIncoming) }
@@ -43,6 +45,10 @@ class ArkVoipStartup(
             identities.map { it?.code }.distinctUntilChanged().collect { code ->
                 // Whatever the client was dialled under is gone: a removed
                 // identity must not keep its authenticated socket open.
+                if (DIAG) record(E.engine_identity) {
+                    peer(code)
+                    flag(K.available, code != null)
+                }
                 engine.dropClient()
                 if (code != null) {
                     // Firebase is asked for a token only once an identity
@@ -52,6 +58,8 @@ class ArkVoipStartup(
                     // pre-registration is only pending; this refresh is what
                     // actually posts it to the worker.
                     fcmRefresh()
+                    val job = if (DIAG) kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job] else null
+                    if (DIAG) record(E.connect_startup) { ref(K.request, job) }
                     val connected = engine.connect()
                     Log.i(TAG, "ARK inbox connect=$connected")
                 }

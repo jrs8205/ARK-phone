@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jarsi.arkphone.R
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.CallStatus
 import org.jarsi.arkphone.ui.components.ContactAvatar
 import org.jarsi.arkphone.ui.components.clickableListItem
@@ -232,6 +233,7 @@ private fun IncomingCallActions(actions: InCallActions) {
             FilledTonalButton(
                 onClick = {
                     haptics.click()
+                    if (DIAG) record(E.ring_silence_button)
                     Log.i("ArkPhone", "Ring silence source=button")
                     actions.onSilence()
                 },

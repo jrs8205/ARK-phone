@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -80,18 +81,41 @@ class VoipEngine @Inject constructor(
      * dozing phone.
      */
     suspend fun awaitWake() {
+        val began = traceTime()
+        if (DIAG) record(E.wake_force) {
+            ref(K.client, client)
+            choice(K.state, client?.connectionState?.value)
+        }
         val ringsBefore = ringCount.value
         // A wake means the worker no longer trusts our socket, and only a NEW
         // connection flushes the queued offer — a half-open socket still
         // cached as CONNECTED would strand the call.
         client?.forceReconnect()
-        if (!connect()) return
+        val job = if (DIAG) kotlin.coroutines.coroutineContext[Job] else null
+        if (DIAG) record(E.connect_wake) {
+            ref(K.request, job)
+            since(began)
+        }
+        if (!connect()) {
+            if (DIAG) record(E.wake_connect_failed) { since(began) }
+            return
+        }
         // A buffered offer rings out of the drain within FLUSH_DRAIN_MS; a
         // reach-query wake rings only once the caller's offer lands, a second
         // or two after our reply. Either way the phone stays up until the
         // ring — or the window closes on a caller who gave up.
-        withTimeoutOrNull(WAKE_OFFER_WINDOW_MS) { ringCount.first { it != ringsBefore } }
+        if (DIAG) record(E.wake_wait_offer) {
+            since(began)
+            num(K.timeoutMs, WAKE_OFFER_WINDOW_MS)
+        }
+        val rings = withTimeoutOrNull(WAKE_OFFER_WINDOW_MS) { ringCount.first { it != ringsBefore } }
+        if (DIAG) record(if (rings == null) E.wake_offer_timeout else E.wake_ring_emitted) {
+            since(began)
+            num(K.rings, rings)
+            num(K.delayMs, WAKE_RING_MARGIN_MS)
+        }
         delay(WAKE_RING_MARGIN_MS)
+        if (DIAG) record(E.wake_margin_done) { since(began) }
     }
 
     /**
@@ -100,11 +124,23 @@ class VoipEngine @Inject constructor(
      * in place, and the client was built around the old code and token.
      */
     suspend fun dropClient() {
+        val started = traceTime()
+        if (DIAG) record(E.engine_drop_request) {
+            flag(K.locked, connectMutex.isLocked)
+            ref(K.client, client)
+        }
         connectMutex.withLock {
+            if (DIAG) record(E.engine_drop) {
+                ref(K.client, client)
+                flag(K.draining, draining)
+                num(K.count, drained.size)
+                since(started)
+            }
             clientJobs.forEach { it.cancel() }
             clientJobs.clear()
             // The drain belongs to the old client too: left alive it would
             // flush the replacement's buffer at the old deadline.
+            if (DIAG && drainJob?.isActive == true) record(E.drain_cancelled) { num(K.count, drained.size) }
             drainJob?.cancel()
             drainJob = null
             client?.stop()
@@ -118,9 +154,31 @@ class VoipEngine @Inject constructor(
     suspend fun connect(): Boolean {
         // A checkout without arkphone.voip.workerUrl must be a silent no-op,
         // not a crash inside OkHttp's URL parser.
-        if (config.workerUrl.isBlank()) return false
+        val start = traceTime()
+        val request = if (DIAG) kotlin.coroutines.coroutineContext[Job] else null
+        if (DIAG) record(E.connect_begin) {
+            ref(K.request, request)
+            ref(K.client, client)
+            flag(K.locked, connectMutex.isLocked)
+        }
+        if (config.workerUrl.isBlank()) {
+            if (DIAG) record(E.connect_unconfigured) { ref(K.request, request) }
+            return false
+        }
         val active = connectMutex.withLock {
-            val identity = identityRepository.identity.first() ?: return false
+            if (DIAG) record(E.connect_lock_acquired) {
+                ref(K.request, request)
+                since(start)
+            }
+            val identity = identityRepository.identity.first()
+            if (DIAG) record(E.connect_identity) {
+                ref(K.request, request)
+                peer(identity?.code)
+                flag(K.available, identity != null)
+                flag(K.reused, client != null)
+                since(start)
+            }
+            if (identity == null) return false
             client ?: SignalingClient(
                 connector = connector,
                 workerUrl = config.workerUrl,
@@ -130,13 +188,33 @@ class VoipEngine @Inject constructor(
             ).also { created ->
                 client = created
                 startCollecting(created)
+                if (DIAG) record(E.connect_new) {
+                    ref(K.client, created)
+                    ref(K.request, request)
+                    since(start)
+                }
                 created.start()
             }
         }
-        return withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+        if (DIAG) record(E.connect_wait_open) {
+            ref(K.request, request)
+            ref(K.client, active)
+            choice(K.state, active.connectionState.value)
+            num(K.timeoutMs, CONNECT_TIMEOUT_MS)
+            since(start)
+        }
+        val opened = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
             active.connectionState.first { it == SignalingConnectionState.CONNECTED }
             true
         } ?: false
+        if (DIAG) record(if (opened) E.connect_ready else E.connect_timeout) {
+            ref(K.request, request)
+            ref(K.client, active)
+            flag(K.current, active === client)
+            choice(K.state, active.connectionState.value)
+            since(start)
+        }
+        return opened
     }
 
     /**
@@ -147,39 +225,85 @@ class VoipEngine @Inject constructor(
      */
     suspend fun reach(peerCode: String, timeoutMs: Long): Boolean =
         withTimeoutOrNull(timeoutMs) {
+            val job = if (DIAG) kotlin.coroutines.coroutineContext[Job] else null
+            if (DIAG) record(E.connect_reach) {
+                peer(peerCode)
+                num(K.timeoutMs, timeoutMs)
+                ref(K.request, job)
+            }
             if (!connect()) return@withTimeoutOrNull false
             val active = client ?: return@withTimeoutOrNull false
             active.reach(peerCode, timeoutMs)
         } ?: false
 
-    fun send(message: SignalingMessage): Boolean = client?.send(message) ?: false
+    fun send(message: SignalingMessage): Boolean {
+        val active = client
+        if (DIAG && active == null) record(E.engine_unsent) { frame(message) }
+        return active?.send(message) ?: false
+    }
 
     private fun startCollecting(created: SignalingClient) {
         clientJobs += scope.launch {
             created.connectionState.collect { state ->
+                if (DIAG) record(E.engine_state) {
+                    ref(K.client, created)
+                    choice(K.state, state)
+                    flag(K.current, client === created)
+                }
                 if (state == SignalingConnectionState.CONNECTED) beginDrain()
+                if (DIAG) deviceSnapshot()
             }
         }
         clientJobs += scope.launch {
             created.incoming.collect { message ->
+                if (DIAG) record(E.engine_receive) {
+                    ref(K.client, created)
+                    frame(message)
+                    flag(K.draining, draining)
+                }
+                if (DIAG && draining) record(E.drain_buffer) {
+                    frame(message)
+                    num(K.count, drained.size + 1)
+                }
                 if (draining) drained += message else dispatch(message)
             }
         }
     }
 
     private fun beginDrain() {
+        if (DIAG) record(E.drain_begin) {
+            ref(K.client, client)
+            flag(K.draining, draining)
+            num(K.delayMs, FLUSH_DRAIN_MS)
+        }
         if (draining) return
         draining = true
         drained.clear()
         drainJob = scope.launch {
+            val began = traceTime()
             delay(FLUSH_DRAIN_MS)
             val batch = drained.toList()
             drained.clear()
             draining = false
-            batch.forEach { _signals.tryEmit(StampedSignal(++signalSeq, it)) }
+            batch.forEach {
+                val ok = _signals.tryEmit(StampedSignal(++signalSeq, it))
+                if (DIAG) record(E.drain_frame) {
+                    frame(it)
+                    num(K.signal, signalSeq)
+                    flag(K.accepted, ok)
+                }
+            }
             // The in-batch candidates ride in iceCandidates; the replay filter
             // starts right after the batch, so nothing arrives twice.
             val call = reconcileFlush(batch)?.copy(sinceSeq = signalSeq)
+            if (DIAG) record(E.drain_done) {
+                since(began)
+                num(K.count, batch.size)
+                flag(K.ringing, call != null)
+                peer(call?.fromCode)
+                callId(call?.callId)
+                ref(K.client, client)
+            }
             if (batch.isNotEmpty() || call != null) {
                 Log.i(TAG, "ARK flush drained=${batch.size} ring=${call?.fromCode}")
             }
@@ -189,7 +313,12 @@ class VoipEngine @Inject constructor(
 
     private fun dispatch(message: SignalingMessage) {
         val seq = ++signalSeq
-        _signals.tryEmit(StampedSignal(seq, message))
+        val ok = _signals.tryEmit(StampedSignal(seq, message))
+        if (DIAG) record(E.engine_dispatch) {
+            frame(message)
+            num(K.signal, seq)
+            flag(K.accepted, ok)
+        }
         // sinceSeq is the offer's own stamp: the session seeds the offer via
         // the ring, and replay hands it every frame that came after.
         reconcileFlush(listOf(message))?.let { ring(it.copy(sinceSeq = seq)) }
@@ -201,6 +330,12 @@ class VoipEngine @Inject constructor(
     private fun ring(call: IncomingArkCall) {
         val emitted = _incomingCalls.tryEmit(call)
         Log.i(TAG, "ARK ring from=${call.fromCode} emitted=$emitted")
+        if (DIAG) record(E.engine_ring) {
+            peer(call.fromCode)
+            callId(call.callId)
+            flag(K.accepted, emitted)
+            num(K.listeners, _incomingCalls.subscriptionCount.value)
+        }
         ringCount.value++
     }
 

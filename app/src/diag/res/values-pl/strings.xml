@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Zaznacz problem</string>
+    <string name="diag_share">Udostępnij dziennik diagnostyczny</string>
+    <string name="diag_clear">Wyczyść dziennik diagnostyczny</string>
+    <string name="diag_number">Zapisano znacznik %1$d</string>
+    <string name="diag_question">Usunąć dziennik i udostępnione archiwum?</string>
+    <string name="diag_cancel">Anuluj</string>
+    <string name="diag_cleared">Wyczyszczono dziennik</string>
+    <string name="diag_error">Dziennik niedostępny</string>
+    <string-array name="diag_categories">
+        <item>Połączenie ARK nie zadzwoniło</item>
+        <item>Połączenie przez operatora</item>
+        <item>Dzwonienie nie ustało</item>
+        <item>Brak dzwonka</item>
+        <item>Brak wibracji</item>
+        <item>Brak dźwięku podczas rozmowy</item>
+        <item>Połączenie przerwane</item>
+        <item>Aplikacja uległa awarii lub zawiesiła się</item>
+        <item>Coś innego</item>
+    </string-array>
+</resources>

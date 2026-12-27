@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application
+        android:fullBackupContent="@xml/diag_backup"
+        android:dataExtractionRules="@xml/diag_extraction">
+        <provider
+            android:name=".diagnostics.ArchiveProvider"
+            android:authorities="${applicationId}.diag.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diag_paths" />
+        </provider>
+    </application>
+</manifest>

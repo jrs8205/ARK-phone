@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.telecom
 
+import org.jarsi.arkphone.diagnostics.*
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -63,6 +64,7 @@ class RingingScreenOff @Inject constructor(@ApplicationContext private val conte
                         // If the safety timeout expired, the cause is ambiguous.
                         val ringing = watches.filterValues { it.armed }
                         if (power.isInteractive || ringing.isEmpty() || !screenLock.isHeld) return
+                        if (DIAG) record(E.ring_silence_screen_off)
                         Log.i("ArkPhone", "Ring silence source=screen_off")
                         for ((key, watch) in ringing) {
                             if (watches[key] !== watch) continue

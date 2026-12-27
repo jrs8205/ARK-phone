@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Segna un problema</string>
+    <string name="diag_share">Condividi registro diagnostico</string>
+    <string name="diag_clear">Cancella registro diagnostico</string>
+    <string name="diag_number">Contrassegno %1$d salvato</string>
+    <string name="diag_question">Cancellare il registro e l’archivio condiviso?</string>
+    <string name="diag_cancel">Annulla</string>
+    <string name="diag_cleared">Registro cancellato</string>
+    <string name="diag_error">Registro non disponibile</string>
+    <string-array name="diag_categories">
+        <item>La chiamata ARK non ha squillato</item>
+        <item>Chiamata tramite operatore</item>
+        <item>Lo squillo non è terminato</item>
+        <item>Nessuna suoneria</item>
+        <item>Nessuna vibrazione</item>
+        <item>Nessun audio in chiamata</item>
+        <item>Chiamata interrotta</item>
+        <item>App bloccata o chiusa in modo anomalo</item>
+        <item>Altro</item>
+    </string-array>
+</resources>

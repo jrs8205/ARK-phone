@@ -80,6 +80,12 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        create("diag") {
+            initWith(getByName("release"))
+            versionNameSuffix = "-diag"
+            isDebuggable = false
+            matchingFallbacks += "release"
+        }
         // Family field-test build: release signature, unminified. It installs
         // OVER an installed release build and keeps its data and the dialer
         // role, and it is the fallback should R8 ever misbehave in the field.
@@ -93,6 +99,13 @@ android {
             }
             matchingFallbacks += listOf("debug", "release")
         }
+    }
+    sourceSets {
+        for (variant in listOf("debug", "beta", "release")) {
+            getByName(variant).kotlin.srcDir("src/nonDiag/java")
+        }
+        getByName("diag").kotlin.srcDir("src/diagCore/java")
+        getByName("testDebug").kotlin.srcDir("src/diagCore/java")
     }
     lint {
         // Version-currency checks flip on upstream releases, not on code

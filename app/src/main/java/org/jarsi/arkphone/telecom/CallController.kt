@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.ui.incall.InCallActivity
 
 private const val DTMF_TONE_MILLIS = 150L
@@ -163,6 +164,7 @@ class CallController internal constructor(
 
     @Synchronized
     fun onCallAdded(handle: CallHandle) {
+        if (DIAG) record(E.control_added) { localId(handle.id) }
         removeTaskWhenHidden = false
         if (handle.id !in handles && mapTelecomState(handle.telecomState) == CallStatus.RINGING) {
             awaitingSpeaker += handle.id
@@ -183,6 +185,7 @@ class CallController internal constructor(
 
     @Synchronized
     fun onCallRemoved(id: String) {
+        if (DIAG) record(E.control_removed) { localId(id) }
         val removed = handles.remove(id) ?: return
         awaitingSpeaker.remove(id)
         if (handles.values.none { it.viaArkCall == removed.viaArkCall }) {
@@ -200,6 +203,7 @@ class CallController internal constructor(
 
     @Synchronized
     fun answer(id: String) {
+        if (DIAG) record(E.control_answer) { localId(id) }
         val handle = handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING } ?: return
         answering(id)
         // The ARK coordinator stops the ring after its microphone check.
@@ -209,6 +213,7 @@ class CallController internal constructor(
 
     @Synchronized
     fun reject(id: String) {
+        if (DIAG) record(E.control_reject) { localId(id) }
         val handle = handles[id]?.takeIf { mapTelecomState(it.telecomState) == CallStatus.RINGING } ?: return
         stopRinging(id)
         handle.reject()
@@ -221,6 +226,7 @@ class CallController internal constructor(
 
     @Synchronized
     fun hangUp(id: String) {
+        if (DIAG) record(E.control_hangup) { localId(id) }
         val handle = handles[id] ?: return
         if (mapTelecomState(handle.telecomState) == CallStatus.RINGING) stopRinging(id)
         handle.disconnect()
@@ -228,6 +234,7 @@ class CallController internal constructor(
 
     @Synchronized
     fun toggleHold(id: String) {
+        if (DIAG) record(E.control_hold) { localId(id) }
         val handle = handles[id] ?: return
         if (mapTelecomState(handle.telecomState) == CallStatus.HOLDING) handle.unhold() else handle.hold()
     }
@@ -246,16 +253,23 @@ class CallController internal constructor(
     }
 
     fun toggleMute() {
+        if (DIAG) record(E.control_mute)
         audioController?.applyMuted(!_audio.value.muted)
     }
 
     @Synchronized
     fun toggleSpeaker() {
+        if (DIAG) record(E.control_speaker)
         awaitingSpeaker.clear()
         audioController?.applyRoute(speaker = !_audio.value.speakerOn)
     }
 
     fun onAudioStateChanged(muted: Boolean, speakerOn: Boolean, earpiece: Boolean = false) {
+        if (DIAG) record(E.audio_state) {
+            flag(K.muted, muted)
+            flag(K.speaker, speakerOn)
+            flag(K.earpiece, earpiece)
+        }
         _audio.value = CallAudioUiState(muted = muted, speakerOn = speakerOn, earpiece = earpiece)
     }
 

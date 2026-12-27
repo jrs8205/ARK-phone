@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Signaler un problème</string>
+    <string name="diag_share">Partager le journal de diagnostic</string>
+    <string name="diag_clear">Effacer le journal de diagnostic</string>
+    <string name="diag_number">Repère %1$d enregistré</string>
+    <string name="diag_question">Effacer le journal et l’archive partagée ?</string>
+    <string name="diag_cancel">Annuler</string>
+    <string name="diag_cleared">Journal effacé</string>
+    <string name="diag_error">Journal indisponible</string>
+    <string-array name="diag_categories">
+        <item>L’appel ARK n’a pas sonné</item>
+        <item>Appel passé par l’opérateur</item>
+        <item>Sonnerie sans fin</item>
+        <item>Aucune sonnerie</item>
+        <item>Aucune vibration</item>
+        <item>Aucun son pendant l’appel</item>
+        <item>Appel coupé</item>
+        <item>Application bloquée ou fermée brutalement</item>
+        <item>Autre</item>
+    </string-array>
+</resources>

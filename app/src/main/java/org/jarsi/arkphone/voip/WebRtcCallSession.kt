@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -41,6 +42,7 @@ class WebRtcCallSession(
     override val peerRinging: StateFlow<Boolean> = _peerRinging.asStateFlow()
 
     override fun notifyRinging() {
+        if (DIAG) record(E.session_notify) { callId(callId) }
         if (_state.value !is VoipCallState.Ringing) return
         signaling.send(frame(SignalingTypes.CALL_RINGING))
     }
@@ -67,6 +69,13 @@ class WebRtcCallSession(
 
     init {
         if (initialOfferSdp != null) _state.value = VoipCallState.Ringing(initialOfferSdp)
+        if (DIAG) record(E.session_create) {
+            callId(callId)
+            peer(peerId)
+            ref(K.session, this@WebRtcCallSession)
+            callState(_state.value)
+            num(K.count, initialRemoteCandidates.size)
+        }
         // Candidates that arrived in the same inbox flush as the offer were
         // emitted before this session existed; without this seed they are gone.
         pendingRemoteCandidates += initialRemoteCandidates
@@ -81,6 +90,7 @@ class WebRtcCallSession(
 
     override fun prepare() {
         if (_state.value != VoipCallState.Idle || preparedIceServers != null) return
+        if (DIAG) record(E.session_prepare) { callId(callId) }
         preparedIceServers = scope.async { turnFetcher() }
     }
 
@@ -94,6 +104,10 @@ class WebRtcCallSession(
         if (_state.value != VoipCallState.Idle) return
         outgoing = true
         _state.value = VoipCallState.Connecting
+        if (DIAG) record(E.session_state) {
+            callId(callId)
+            callState(_state.value)
+        }
         scope.launch {
             val adapter = openAdapter(notifyPeer = false) ?: return@launch
             val offer = media { adapter.createOfferSdp() }
@@ -127,6 +141,10 @@ class WebRtcCallSession(
     override fun answer() {
         val ringing = _state.value as? VoipCallState.Ringing ?: return
         _state.value = VoipCallState.Connecting
+        if (DIAG) record(E.session_state) {
+            callId(callId)
+            callState(_state.value)
+        }
         scope.launch {
             val adapter = openAdapter(notifyPeer = true) ?: return@launch
             val answer = media { adapter.createAnswerSdp(ringing.offerSdp) }
@@ -148,16 +166,22 @@ class WebRtcCallSession(
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
+        if (DIAG) record(E.session_media_error) {
+            callId(callId)
+            failure(e)
+        }
         null
     }
 
     override fun reject() {
+        if (DIAG) record(E.session_reject) { callId(callId) }
         if (_state.value !is VoipCallState.Ringing) return
         signaling.send(frame(SignalingTypes.CALL_REJECT))
         end("local-reject", notifyPeer = false)
     }
 
     override fun microphoneFailed() {
+        if (DIAG) record(E.session_mic_failed) { callId(callId) }
         if (_state.value is VoipCallState.Ended) return
         // A 1.30 caller treats ANY delivered end as deliberate. Let its existing
         // timeout run if we could not pick up. Connected calls always need an end.
@@ -169,6 +193,7 @@ class WebRtcCallSession(
     }
 
     override fun hangUp() {
+        if (DIAG) record(E.session_hangup) { callId(callId) }
         when (_state.value) {
             is VoipCallState.Ended -> return
             // The outgoing pre-check phase: nothing is on the wire yet, so no
@@ -188,16 +213,34 @@ class WebRtcCallSession(
     private var micEnabled = true
 
     override fun setMicEnabled(enabled: Boolean) {
+        if (DIAG) record(E.session_audio) {
+            callId(callId)
+            flag(K.enabled, enabled)
+        }
         micEnabled = enabled
         activeAdapter?.setMicEnabled(enabled)
     }
 
     fun reset() {
         if (_state.value is VoipCallState.Ended) _state.value = VoipCallState.Idle
+        if (DIAG) record(E.session_reset) {
+            callId(callId)
+            callState(_state.value)
+        }
     }
 
     private suspend fun openAdapter(notifyPeer: Boolean): PeerConnectionAdapter? {
+        val began = traceTime()
+        if (DIAG) record(E.session_turn) {
+            callId(callId)
+            flag(K.prepared, preparedIceServers != null)
+        }
         val iceServers = fetchIceServers()
+        if (DIAG) record(E.session_turn_result) {
+            callId(callId)
+            since(began)
+            num(K.count, iceServers?.size)
+        }
         if (_state.value is VoipCallState.Ended) return null
         if (iceServers == null) {
             end("no-turn", notifyPeer = notifyPeer)
@@ -212,6 +255,10 @@ class WebRtcCallSession(
         }
         adapter.setMicEnabled(micEnabled)
         activeAdapter = adapter
+        if (DIAG) record(E.session_adapter) {
+            callId(callId)
+            ref(K.adapter, adapter)
+        }
         adapterJob = scope.launch {
             adapter.events.collect { event ->
                 if (activeAdapter !== adapter) return@collect
@@ -224,6 +271,10 @@ class WebRtcCallSession(
                     AdapterEvent.Connected -> {
                         _peerRinging.value = false
                         _state.value = VoipCallState.InCall
+                        if (DIAG) record(E.session_state) {
+                            callId(callId)
+                            callState(_state.value)
+                        }
                     }
                     AdapterEvent.MicrophoneFailed -> microphoneFailed()
                     AdapterEvent.Failed -> end("connection-failed", notifyPeer = true)
@@ -234,6 +285,10 @@ class WebRtcCallSession(
     }
 
     private fun onSignal(message: SignalingMessage) {
+        if (DIAG) record(E.session_frame) {
+            frame(message)
+            ref(K.session, this@WebRtcCallSession)
+        }
         // The engine socket carries every peer's frames. Server errors have no
         // from; anything else must come from THE peer of this call — any other
         // registered account is a bystander and must not get to end the call
@@ -259,6 +314,10 @@ class WebRtcCallSession(
                 technicalEnds = frameCallId != null && message.payload["technicalEnds"] == JsonPrimitive(true)
                 frameCallId?.let { callId = it }
                 _state.value = VoipCallState.Ringing(sdp)
+                if (DIAG) record(E.session_state) {
+                    callId(callId)
+                    callState(_state.value)
+                }
             }
             SignalingTypes.CALL_RINGING ->
                 if (_state.value == VoipCallState.Connecting) _peerRinging.value = true
@@ -309,6 +368,11 @@ class WebRtcCallSession(
     }
 
     private fun end(reason: String, notifyPeer: Boolean) {
+        if (DIAG) record(E.session_end) {
+            callId(callId)
+            reason(reason)
+            flag(K.notifyPeer, notifyPeer)
+        }
         if (_state.value is VoipCallState.Ended) return
         if (notifyPeer) {
             signaling.send(frame(SignalingTypes.CALL_END))
@@ -320,9 +384,17 @@ class WebRtcCallSession(
         remoteDescriptionSet = false
         _peerRinging.value = false
         _state.value = VoipCallState.Ended(reason)
+        if (DIAG) record(E.session_state) {
+            callId(callId)
+            callState(_state.value)
+        }
     }
 
     private fun flushPendingCandidates(adapter: PeerConnectionAdapter) {
+        if (DIAG) record(E.session_candidates) {
+            callId(callId)
+            num(K.count, pendingRemoteCandidates.size)
+        }
         pendingRemoteCandidates.forEach(adapter::addRemoteIceCandidate)
         pendingRemoteCandidates.clear()
     }

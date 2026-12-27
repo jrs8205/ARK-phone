@@ -1,0 +1,21 @@
+<resources>
+    <string name="diag_mark">Märgi probleem</string>
+    <string name="diag_share">Jaga diagnostikalogi</string>
+    <string name="diag_clear">Tühjenda diagnostikalogi</string>
+    <string name="diag_number">Märge %1$d salvestatud</string>
+    <string name="diag_question">Kas kustutada logi ja jagatud arhiiv?</string>
+    <string name="diag_cancel">Loobu</string>
+    <string name="diag_cleared">Logi tühjendatud</string>
+    <string name="diag_error">Logi pole saadaval</string>
+    <string-array name="diag_categories">
+        <item>ARK-kõne ei helisenud</item>
+        <item>Kõne läks operaatori kaudu</item>
+        <item>Helin ei lõppenud</item>
+        <item>Helinat pole</item>
+        <item>Värinat pole</item>
+        <item>Kõnes pole heli</item>
+        <item>Kõne katkes</item>
+        <item>Rakendus jooksis kokku või hangus</item>
+        <item>Midagi muud</item>
+    </string-array>
+</resources>

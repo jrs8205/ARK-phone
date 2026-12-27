@@ -1,5 +1,6 @@
 package org.jarsi.arkphone.voip
 
+import org.jarsi.arkphone.diagnostics.*
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -41,10 +42,21 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
         // `from` is server-attested; a frame without one is not a real call.
         val from = message.from ?: continue
         val stamp = message.callStamp()
-        if (message.payload?.containsKey("callId") == true && stamp == null) continue
+        if (message.payload?.containsKey("callId") == true && stamp == null) {
+            if (DIAG) record(E.drain_invalid_stamp) { frame(message) }
+            continue
+        }
         when (message.type) {
             SignalingTypes.CALL_OFFER -> {
-                val sdp = message.payload?.get("sdp")?.jsonPrimitive?.content ?: continue
+                val sdp = message.payload?.get("sdp")?.jsonPrimitive?.content
+                if (sdp == null) {
+                    if (DIAG) record(E.drain_missing_offer) { frame(message) }
+                    continue
+                }
+                if (DIAG) record(E.drain_offer) {
+                    frame(message)
+                    flag(K.pending, live.containsKey(from))
+                }
                 live.remove(from)
                 live[from] = IncomingArkCall(
                     from, sdp, callId = stamp,
@@ -61,11 +73,18 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
                 if (message.type == SignalingTypes.CALL_END &&
                     message.payload?.get("reason") == JsonPrimitive(MICROPHONE_FAILED) &&
                     (stamp == null || stamp != offerStamp)
-                ) continue
+                ) {
+                    if (DIAG) record(E.drain_ignore_technical) { frame(message) }
+                    continue
+                }
                 if (stamp == null || offerStamp == null || stamp == offerStamp) {
+                    if (DIAG) record(E.drain_cancel) {
+                        frame(message)
+                        flag(K.pending, live.containsKey(from))
+                    }
                     live.remove(from)
                     candidates.remove(from)
-                }
+                } else if (DIAG) record(E.drain_ignore_end) { frame(message) }
             }
             SignalingTypes.ICE_CANDIDATE -> {
                 val candidate =
@@ -83,5 +102,10 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
         }
     }
     val newest = live.entries.lastOrNull() ?: return null
+    if (DIAG) record(E.drain_choose) {
+        peer(newest.key)
+        callId(newest.value.callId)
+        num(K.count, live.size)
+    }
     return newest.value.copy(iceCandidates = candidates[newest.key].orEmpty())
 }

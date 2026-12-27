@@ -7,6 +7,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.data.model.AnnounceMode
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.AudioControllerOwner
 import org.jarsi.arkphone.telecom.CallController
 import org.jarsi.arkphone.telecom.CallNotifications
@@ -53,6 +54,10 @@ class CallControllerVoipCallUi @Inject constructor(
     }
 
     internal fun showIncoming(handle: VoipCallHandle, post: ((Notification) -> Unit)? = null) {
+        if (DIAG) record(E.call_show_incoming) {
+            localId(handle.id)
+            flag(K.foreground, post != null)
+        }
         val info = callController.calls.value.first { it.id == handle.id && it.status == CallStatus.RINGING }
         screenOff.watch(info.id) {
             val ringing = callController.calls.value.firstOrNull { it.id == info.id && it.status == CallStatus.RINGING }
@@ -80,11 +85,13 @@ class CallControllerVoipCallUi @Inject constructor(
     }
 
     override fun showOngoing(handle: VoipCallHandle) {
+        if (DIAG) record(E.call_show_ongoing) { localId(handle.id) }
         callController.calls.value.firstOrNull { it.id == handle.id }
             ?.let(callNotifications::showOngoingCall)
     }
 
     override fun silenceRinging(handle: VoipCallHandle) {
+        if (DIAG) record(E.call_answer_silence) { localId(handle.id) }
         callController.answering(handle.id)
         // This path is an answer. Unlike a power-key silence it retires both actions.
         screenOff.stop(handle.id)
@@ -111,10 +118,16 @@ class CallControllerVoipCallUi @Inject constructor(
         serviceHandle = handle
         gate.request(handle.id, microphone, {
             val direct = directAnswer
+            if (DIAG) record(E.service_launch) {
+                localId(handle.id)
+                flag(K.direct, direct != null)
+                flag(K.microphone, microphone)
+            }
             if (microphone && direct != null) direct()
             else try {
                 VoipForegroundService.start(context, handle.id, microphone)
             } catch (e: RuntimeException) {
+                if (DIAG) record(E.service_failure) { failure(e) }
                 android.util.Log.w("ArkPhone", "ARK service launch refused microphone=$microphone", e)
                 throw e
             }
@@ -124,6 +137,11 @@ class CallControllerVoipCallUi @Inject constructor(
     /** The system delivered the notification action to this very service.
      * Upgrade here, without losing the sender's privilege to another start. */
     internal fun serviceCommand(id: String?, action: String?, promote: (Boolean, Notification) -> Unit): Boolean {
+        if (DIAG) record(E.service_match) {
+            localId(id)
+            flag(K.current, serviceHandle != null && id == serviceHandle?.id)
+            flag(K.direct, action == CallNotifications.ACTION_ANSWER)
+        }
         val handle = serviceHandle ?: return false
         if (id != handle.id) return gate.needed
         fun deliver(microphone: Boolean) = gate.deliver(id, microphone) {
@@ -135,6 +153,7 @@ class CallControllerVoipCallUi @Inject constructor(
                     showIncoming(handle) { promote(false, it) }
                 }
             } catch (e: RuntimeException) {
+                if (DIAG) record(E.service_failure) { failure(e) }
                 android.util.Log.w("ArkPhone", "ARK promotion refused microphone=$microphone", e)
                 throw e
             }

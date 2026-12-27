@@ -51,6 +51,7 @@ import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.data.model.SearchEngine
 import org.jarsi.arkphone.data.model.Settings
 import org.jarsi.arkphone.data.model.SimAccount
+import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.telecom.SpeechStatus
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import kotlin.math.roundToInt
@@ -443,6 +444,7 @@ fun SettingsContent(
                     onOpenBackup()
                 },
             )
+            if (DIAG) DiagnosticRows()
             Text(
                 text = stringResource(R.string.settings_version, versionName),
                 style = MaterialTheme.typography.bodySmall,
