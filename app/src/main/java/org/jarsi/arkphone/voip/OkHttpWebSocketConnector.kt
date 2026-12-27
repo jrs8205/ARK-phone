@@ -18,11 +18,21 @@ class OkHttpWebSocketConnector(
         onOpen: () -> Unit,
         onText: (String) -> Unit,
         onClosed: (code: Int, reason: String) -> Unit,
+    ): WebSocketHandle = connectInbox(url, bearer, "", { onOpen() }, onText, onClosed)
+
+    override fun connectInbox(
+        url: String,
+        bearer: String,
+        generation: String,
+        onOpen: (Boolean) -> Unit,
+        onText: (String) -> Unit,
+        onClosed: (Int, String) -> Unit,
     ): WebSocketHandle {
         val request = try {
             Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $bearer")
+                .apply { if (generation.isNotEmpty()) header(DELIVERY, "1,$generation") }
                 .build()
         } catch (e: IllegalArgumentException) {
             // A bearer OkHttp cannot put in a header (a stored token with a
@@ -33,14 +43,7 @@ class OkHttpWebSocketConnector(
             client.dispatcher.executorService.execute { onClosed(FAILURE_CLOSE, e.message.orEmpty()) }
             return DeadHandle
         }
-        val listener = object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) = onOpen()
-            override fun onMessage(webSocket: WebSocket, text: String) = onText(text)
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
-                onClosed(code, reason)
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                onClosed(FAILURE_CLOSE, t.message.orEmpty())
-        }
+        val listener = InboxListener(generation.isNotEmpty(), onOpen, onText, onClosed)
         if (DIAG) record(E.socket_dispatch) {
             num(K.queued, client.dispatcher.queuedCallsCount())
             num(K.runningCalls, client.dispatcher.runningCallsCount())
@@ -67,11 +70,33 @@ class OkHttpWebSocketConnector(
         override fun send(text: String): Boolean = false
         override fun close() = Unit
     }
+}
 
-    private companion object {
-        const val NORMAL_CLOSE = 1000
-        // A transport failure is never a "superseded" close, so it must not
-        // collide with the reason the client uses to suppress reconnects.
-        const val FAILURE_CLOSE = 1006
+private const val DELIVERY = "X-Ark-Delivery"
+private const val NORMAL_CLOSE = 1000
+private const val FAILURE_CLOSE = 1006
+
+internal class InboxListener(
+    private val requested: Boolean,
+    private val opened: (Boolean) -> Unit,
+    private val received: (String) -> Unit,
+    private val terminated: (Int, String) -> Unit,
+) : WebSocketListener() {
+    private val terminal = java.util.concurrent.atomic.AtomicBoolean()
+    private fun finish(code: Int, reason: String) {
+        if (terminal.compareAndSet(false, true)) terminated(code, reason)
     }
+
+    override fun onOpen(webSocket: WebSocket, response: Response) =
+        opened(requested && response.header(DELIVERY) == "1")
+
+    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+        finish(code, reason)
+        webSocket.close(NORMAL_CLOSE, null)
+    }
+    override fun onMessage(webSocket: WebSocket, text: String) = received(text)
+    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
+        finish(code, reason)
+    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+        finish(FAILURE_CLOSE, t.message.orEmpty())
 }

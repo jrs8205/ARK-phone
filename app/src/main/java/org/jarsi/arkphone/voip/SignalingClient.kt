@@ -5,12 +5,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import java.util.UUID
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
@@ -30,6 +27,21 @@ interface WebSocketConnector {
         onText: (String) -> Unit,
         onClosed: (code: Int, reason: String) -> Unit,
     ): WebSocketHandle
+
+    fun connectInbox(
+        url: String,
+        bearer: String,
+        generation: String,
+        onOpen: (Boolean) -> Unit,
+        onText: (String) -> Unit,
+        onClosed: (Int, String) -> Unit,
+    ): WebSocketHandle = connect(url, bearer, { onOpen(false) }, onText, onClosed)
+}
+
+internal sealed interface InboxEvent {
+    data object Opened : InboxEvent
+    data class Received(val frame: SignalingMessage) : InboxEvent
+    data object Drain : InboxEvent
 }
 
 interface WebSocketHandle {
@@ -50,19 +62,26 @@ class SignalingClient(
     private val code: String,
     private val deviceToken: String,
     private val scope: CoroutineScope,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : CallSignaling {
     private val _connectionState = MutableStateFlow(SignalingConnectionState.DISCONNECTED)
     val connectionState: StateFlow<SignalingConnectionState> = _connectionState.asStateFlow()
 
-    private val _incoming = MutableSharedFlow<SignalingMessage>(extraBufferCapacity = 64)
-    override val incoming: SharedFlow<SignalingMessage> = _incoming.asSharedFlow()
-
+    // A single FIFO orders opens and frames, even before the engine's first collection.
+    internal val events = Channel<InboxEvent>(256)
+    override val incoming = events.receiveAsFlow().mapNotNull { (it as? InboxEvent.Received)?.frame }
+    private val ready = MutableStateFlow<Boolean?>(null)
     private val pendingReach = mutableMapOf<String, CompletableDeferred<Boolean>>()
-
-    // Frames refused by a dying socket, replayed on the next one: a lost
-    // call-answer strands the caller, a lost call-end strands the peer. The
-    // protocol tolerates the duplicates a retry can produce.
-    private val resendQueue = ArrayDeque<SignalingMessage>()
+    private data class Pending(val frame: SignalingMessage, val until: Long, var retries: Int = 0)
+    private val resendQueue = ArrayDeque<Pending>()
+    private var acknowledgements = false
+    private var receipts: Job? = null
+    private var network: Any? = null
+    private val epoch = UUID.randomUUID()
+    private var dialAt = 0L
+    private var openedAt = 0L
+    private var nextFastRecovery = 0L
+    private var replacementDelay: Long? = null
 
     private var handle: WebSocketHandle? = null
     private var reconnectJob: Job? = null
@@ -73,124 +92,201 @@ class SignalingClient(
     // Callbacks belong to the socket generation that registered them. A dying
     // socket's late close once cancelled its replacement's ping loop and
     // spawned a third connection — network switches turned into thrashing.
-    private var generation = 0
+    @Volatile private var generation = 0
 
-    fun start() {
+    // All socket transitions, including timer and transport callbacks, use this monitor.
+    // No coroutine suspends under it. A retired generation cannot re-arm a timer.
+    @Synchronized fun start(defaultNetwork: Any? = Unit) {
         if (running) return
         running = true
+        ready.value = null
+        network = defaultNetwork
+        if (network != null) open() else waitingForNetwork()
+    }
+
+    private fun waitingForNetwork() {
+        if (DIAG) record(E.socket_network_wait) {
+            ref(K.client, this@SignalingClient)
+            num(K.generation, generation)
+        }
+    }
+
+    @Synchronized fun networkChanged(value: Any?) {
+        if (!running || value == network) return
+        network = value
+        retire()
+        reconnectDelayMs = 1000
+        if (value == null) return waitingForNetwork()
+        if (DIAG) record(E.socket_network_ready) { ref(K.client, this@SignalingClient) }
         open()
     }
 
-    fun stop() {
+    @Synchronized fun wake() {
+        if (!running) return
+        if (network == null) return waitingForNetwork()
+        val state = connectionState.value
+        val age = nowMs() - if (state == SignalingConnectionState.CONNECTED) openedAt else dialAt
+        // An initial dial is shared for the entire connect budget. A later push
+        // must still replace an old half-open socket on a legacy server.
+        val joinFor = if (generation == 1 && state == SignalingConnectionState.CONNECTING) CONNECT_TIMEOUT_MS else JOIN_MS
+        if (state != SignalingConnectionState.DISCONNECTED && age < joinFor) {
+            if (DIAG) record(E.wake_join) {
+                ref(K.client, this@SignalingClient)
+                num(K.generation, generation)
+                choice(K.state, state)
+                num(K.durationMs, age)
+            }
+        } else forceReconnect()
+    }
+
+    suspend fun awaitReady(report: () -> Unit): Boolean {
+        while (true) {
+            ready.first { it != null }
+            synchronized(this) {
+                if (!running) return false
+                if (ready.value == true) {
+                    report()
+                    return true
+                }
+            }
+        }
+    }
+
+    @Synchronized fun stop() {
         if (DIAG) record(E.socket_stop) {
             ref(K.client, this@SignalingClient)
             num(K.generation, generation)
             choice(K.state, connectionState.value)
-            num(K.count, synchronized(resendQueue) { resendQueue.size })
+            num(K.count, resendQueue.size)
         }
-        if (DIAG) heartbeatEnd(this, generation)
         running = false
-        generation++
+        retire()
+        ready.value = false
+        resendQueue.clear()
+    }
+
+    private fun retire(close: Boolean = true) {
+        // Waiting for a retry is not quiet time. Only one continuously open socket counts.
+        if (ready.value == true && nowMs() - openedAt >= DISPLACEMENT_QUIET_MS) replacementDelay = null
+        val old = handle
+        handle = null
+        ready.value = null
+        _connectionState.value = SignalingConnectionState.DISCONNECTED
+        acknowledgements = false
+        if (DIAG) heartbeatEnd(this, generation)
         if (DIAG && reconnectJob?.isActive == true) record(E.socket_retry_cancel) {
             ref(K.client, this@SignalingClient)
             num(K.generation, generation)
         }
         reconnectJob?.cancel()
         reconnectJob = null
+        receipts?.cancel()
         pingJob?.cancel()
-        pingJob = null
-        if (DIAG) record(E.socket_closing) {
-            ref(K.client, this@SignalingClient)
-            ref(K.handle, handle)
-            num(K.generation, generation)
+        if (close && old != null) {
+            if (DIAG) record(E.socket_closing) {
+                ref(K.client, this@SignalingClient)
+                ref(K.handle, old)
+                num(K.generation, generation)
+            }
+            old.close()
         }
-        handle?.close()
-        handle = null
-        // The stash belongs to this run's calls; a later start() must not
-        // open by replaying frames for calls that are long dead.
-        synchronized(resendQueue) { resendQueue.clear() }
-        _connectionState.value = SignalingConnectionState.DISCONNECTED
     }
 
-    /**
-     * Drops the current socket and dials a fresh one at once. The wake path
-     * uses this: an FCM wake means the worker no longer trusts our socket,
-     * and only a NEW connection flushes the queued offer — a cached
-     * CONNECTED state must not be believed then.
-     */
-    fun forceReconnect() {
+    @Synchronized fun forceReconnect() {
         if (DIAG) record(E.socket_forced) {
             ref(K.client, this@SignalingClient)
             num(K.generation, generation)
             flag(K.running, running)
             choice(K.state, connectionState.value)
         }
-        if (!running) return
-        if (DIAG) heartbeatEnd(this, generation)
-        pingJob?.cancel()
-        if (DIAG && reconnectJob?.isActive == true) record(E.socket_retry_cancel) {
-            ref(K.client, this@SignalingClient)
-            num(K.generation, generation)
-        }
-        reconnectJob?.cancel()
-        if (DIAG) record(E.socket_closing) {
-            ref(K.client, this@SignalingClient)
-            ref(K.handle, handle)
-            num(K.generation, generation)
-        }
-        handle?.close()
-        handle = null
-        _connectionState.value = SignalingConnectionState.DISCONNECTED
+        if (!running || network == null) return
+        retire()
         open()
     }
 
-    /** False when the frame could not be handed to a live socket. */
-    override fun send(message: SignalingMessage): Boolean {
-        val sent = handle?.send(SignalingJson.encode(message)) ?: false
+    @Synchronized override fun send(message: SignalingMessage): Boolean {
+        if (!running) return false
+        val reliable = message.type in RESEND_TYPES
+        val frame = message.copy(
+            deliveryId = if (reliable && acknowledgements) UUID.randomUUID().toString() else null,
+        )
+        val sent = connectionState.value == SignalingConnectionState.CONNECTED &&
+            handle?.send(SignalingJson.encode(frame)) == true
         if (DIAG) record(E.socket_send) {
             ref(K.client, this@SignalingClient)
             num(K.generation, generation)
-            frame(message)
-            num(K.bytes, SignalingJson.encode(message).toByteArray().size)
+            frame(frame)
+            num(K.bytes, SignalingJson.encode(frame).toByteArray().size)
             flag(K.accepted, sent)
         }
-        if (!sent) {
-            stashForResend(message)
-            onSendRefused()
-        }
-        return sent
-    }
-
-    private fun stashForResend(message: SignalingMessage) {
-        if (message.type !in RESEND_TYPES) return
-        synchronized(resendQueue) {
-            resendQueue += message
+        if (reliable && (!sent || acknowledgements)) {
+            resendQueue += Pending(frame, nowMs() + TTL_MS)
             if (DIAG) record(E.socket_stash) {
-                frame(message)
+                frame(frame)
                 num(K.count, resendQueue.size)
             }
             trimResendQueue()
+            if (sent) armReceipts()
         }
+        if (!sent && connectionState.value == SignalingConnectionState.CONNECTED) onSendRefused()
+        return sent
     }
 
-    /**
-     * Guarded by the resendQueue lock. The cap must not eat an offer,
-     * answer, reject or end — losing one kills the call, while a lost
-     * candidate merely degrades it. Candidates go first, oldest first.
-     */
     private fun trimResendQueue() {
         while (resendQueue.size > MAX_RESEND) {
-            val ice = resendQueue.indexOfFirst { it.type == SignalingTypes.ICE_CANDIDATE }
-            if (DIAG) record(E.socket_evict) { frame(resendQueue[ice.coerceAtLeast(0)]) }
-            if (ice >= 0) resendQueue.removeAt(ice) else resendQueue.removeFirst()
+            val ice = resendQueue.indexOfFirst { it.frame.type == SignalingTypes.ICE_CANDIDATE }
+            val evicted = resendQueue.removeAt(ice.coerceAtLeast(0))
+            if (DIAG) record(E.socket_evict) { frame(evicted.frame) }
         }
     }
 
-    /**
-     * The routing pre-check. Returns true only on `online: true`, which is
-     * terminal; a `waking` reply is not an answer, so the query keeps waiting
-     * until [timeoutMs]. A reply for a peer with no pending query is ignored.
-     */
+    private fun prune() {
+        val now = nowMs()
+        resendQueue.removeAll {
+            val expired = it.until <= now
+            if (DIAG && expired) record(E.delivery_expired) { frame(it.frame) }
+            expired
+        }
+    }
+
+    @Synchronized internal fun acknowledge(frame: SignalingMessage) {
+        val id = frame.deliveryId ?: return
+        if (!acknowledgements || ready.value != true) return
+        val sent = handle?.send(SignalingJson.encode(SignalingMessage("delivery-ack", deliveryId = id))) == true
+        if (DIAG) record(E.delivery_ack_sent) { frame(frame); flag(K.accepted, sent) }
+        if (!sent) onSendRefused()
+    }
+
+    private fun armReceipts() {
+        if (receipts?.isActive == true || resendQueue.isEmpty()) return
+        val gen = generation
+        receipts = scope.launch {
+            while (true) {
+                delay(500)
+                synchronized(this@SignalingClient) {
+                    if (gen != generation || !acknowledgements) return@launch
+                    prune()
+                    if (resendQueue.isEmpty()) {
+                        receipts = null
+                        return@launch
+                    }
+                    for (pending in resendQueue.toList()) {
+                        if (pending.retries >= 2) continue
+                        pending.retries++
+                        if (DIAG) record(E.delivery_redelivery) {
+                            frame(pending.frame)
+                            num(K.attempt, pending.retries)
+                        }
+                        if (handle?.send(SignalingJson.encode(pending.frame)) != true) {
+                            onSendRefused()
+                            return@launch
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun reach(peer: String, timeoutMs: Long): Boolean {
         val pending = CompletableDeferred<Boolean>()
         val started = traceTime()
@@ -215,19 +311,21 @@ class SignalingClient(
     }
 
     private fun open() {
+        dialAt = nowMs()
         val gen = ++generation
         _connectionState.value = SignalingConnectionState.CONNECTING
         if (DIAG) socketOpening(this, gen)
-        handle = connector.connect(
+        val installed = connector.connectInbox(
+            generation = "$epoch,$gen",
             url = "$workerUrl/connect/$code",
             bearer = "$code.$deviceToken",
-            onOpen = {
+            onOpen = { negotiated ->
                 if (DIAG) record(E.socket_open) {
                     ref(K.client, this@SignalingClient)
                     num(K.generation, gen)
                     flag(K.current, gen == generation)
                 }
-                ifCurrent(gen) { onOpen() }
+                ifCurrent(gen) { onOpen(negotiated) }
             },
             onText = { text ->
                 if (DIAG) record(E.socket_receive) {
@@ -244,17 +342,21 @@ class SignalingClient(
                 ifCurrent(gen) { onText(text) }
             },
             onClosed = { closeCode, reason ->
+                val current = gen == generation
+                ifCurrent(gen) { onClosed(closeCode, reason) }
                 if (DIAG) record(E.socket_terminal) {
                     ref(K.client, this@SignalingClient)
                     num(K.generation, gen)
-                    flag(K.current, gen == generation)
+                    flag(K.current, current)
                     num(K.code, closeCode)
                     reason(reason)
                 }
                 if (DIAG) heartbeatEnd(this, gen)
-                ifCurrent(gen) { onClosed(closeCode, reason) }
             },
         )
+        if (generation == gen && connectionState.value != SignalingConnectionState.DISCONNECTED) {
+            handle = installed
+        } else installed.close()
         if (DIAG) record(E.socket_installed) {
             ref(K.client, this@SignalingClient)
             ref(K.handle, handle)
@@ -264,32 +366,44 @@ class SignalingClient(
     }
 
     private inline fun ifCurrent(gen: Int, block: () -> Unit) {
-        if (gen == generation) block()
+        synchronized(this) {
+            if (running && gen == generation && connectionState.value != SignalingConnectionState.DISCONNECTED) block()
+        }
     }
 
-    private fun onOpen() {
+    private fun onOpen(negotiated: Boolean) {
+        if (connectionState.value != SignalingConnectionState.CONNECTING) return
+        acknowledgements = negotiated
+        if (DIAG) record(E.socket_negotiated) {
+            flag(K.enabled, negotiated)
+            num(K.generation, generation)
+        }
+        if (negotiated) {
+            val sent = handle?.send(SignalingJson.encode(SignalingMessage("delivery-ready"))) == true
+            if (DIAG) record(E.socket_ready_sent) { flag(K.accepted, sent); num(K.generation, generation) }
+            if (!sent) return onSendRefused()
+        }
+        if (!events.trySend(InboxEvent.Opened).isSuccess) return onSendRefused()
+        if (!flushResendQueue()) return
+        reconnectDelayMs = 1000
+        openedAt = nowMs()
         _connectionState.value = SignalingConnectionState.CONNECTED
         startPinging()
-        // The backoff resets only once the socket proves it can carry a
-        // frame: a handshake that accepts but refuses the flush used to
-        // reset to one second and redial a broken worker forever.
-        if (flushResendQueue()) reconnectDelayMs = 1_000L
+        ready.value = true
     }
 
-    /** False when the socket refused mid-flush and was dropped. */
     private fun flushResendQueue(): Boolean {
-        val stashed = synchronized(resendQueue) {
-            val copy = resendQueue.toList()
-            resendQueue.clear()
-            copy
-        }
+        prune()
+        val stashed = resendQueue.toList()
+        resendQueue.clear()
         if (DIAG) record(E.socket_resend_batch) {
             num(K.count, stashed.size)
             flag(K.available, handle != null)
         }
-        val current = handle ?: return false
-        for ((index, message) in stashed.withIndex()) {
-            val accepted = current.send(SignalingJson.encode(message))
+        for ((index, item) in stashed.withIndex()) {
+            val message = item.frame.copy(deliveryId = if (acknowledgements)
+                item.frame.deliveryId ?: UUID.randomUUID().toString() else null)
+            val accepted = handle?.send(SignalingJson.encode(message)) == true
             if (DIAG) record(E.socket_resend) {
                 ref(K.client, this@SignalingClient)
                 num(K.generation, generation)
@@ -303,26 +417,17 @@ class SignalingClient(
                     num(K.count, stashed.size - index)
                     ref(K.client, this@SignalingClient)
                 }
-                // The replacement socket refused too. Everything unsent goes
-                // back in line — ahead of anything stashed meanwhile, it is
-                // older — and the socket is dropped like any refused send.
-                synchronized(resendQueue) {
-                    resendQueue.addAll(0, stashed.subList(index, stashed.size))
-                    trimResendQueue()
-                }
+                resendQueue.addAll(stashed.subList(index, stashed.size))
+                trimResendQueue()
                 onSendRefused()
                 return false
             }
+            if (acknowledgements) resendQueue.add(item.copy(frame = message, retries = 0))
         }
+        if (acknowledgements) armReceipts()
         return true
     }
 
-    /**
-     * The socket's proof of life: the worker counts a socket silent for 45 s
-     * as a zombie and stops trusting it with calls, so pings must keep
-     * flowing for as long as the socket claims to be open. A refused ping
-     * doubles as the half-dead-socket probe.
-     */
     private fun startPinging() {
         if (DIAG) record(E.socket_ping_arm) {
             ref(K.client, this@SignalingClient)
@@ -330,15 +435,15 @@ class SignalingClient(
             num(K.delayMs, PING_INTERVAL_MS)
         }
         pingJob?.cancel()
+        val gen = generation
         pingJob = scope.launch {
             while (true) {
                 delay(PING_INTERVAL_MS)
-                val current = handle ?: return@launch
-                val sent = current.send(PING)
-                if (DIAG) heartbeat(this@SignalingClient, generation, sent)
-                if (!sent) {
-                    onSendRefused()
-                    return@launch
+                synchronized(this@SignalingClient) {
+                    if (gen != generation) return@launch
+                    val sent = handle?.send(PING) ?: return@launch
+                    if (DIAG) heartbeat(this@SignalingClient, gen, sent)
+                    if (!sent) return@launch onSendRefused()
                 }
             }
         }
@@ -355,12 +460,18 @@ class SignalingClient(
             onReachReply(message)
             return
         }
-        val emitted = _incoming.tryEmit(message)
-        if (DIAG) record(E.socket_handoff) {
-            frame(message)
-            flag(K.accepted, emitted)
-            num(K.listeners, _incoming.subscriptionCount.value)
+        if (message.type == "delivery-accepted") {
+            if (acknowledgements && message.deliveryId != null) {
+                val removed = resendQueue.removeAll { it.frame.deliveryId == message.deliveryId }
+                if (DIAG) record(E.delivery_ack_received) { frame(message); flag(K.matched, removed) }
+            }
+            return
         }
+        val frame = if (acknowledgements) message else message.copy(deliveryId = null)
+        val emitted = events.trySend(InboxEvent.Received(frame)).isSuccess
+        if (DIAG) record(E.socket_handoff) { frame(frame); flag(K.accepted, emitted) }
+        // Never acknowledge overflow. Reconnect for replay from a capable server.
+        if (!emitted) onSendRefused()
     }
 
     private fun onReachReply(message: SignalingMessage) {
@@ -375,72 +486,80 @@ class SignalingClient(
     }
 
     private fun onClosed(closeCode: Int, reason: String) {
-        pingJob?.cancel()
-        // A 1000/"superseded" close means this device opened a newer socket.
-        // Reconnecting here would supersede the socket that just replaced this
-        // one, and the loop would repeat forever.
-        if (closeCode == NORMAL_CLOSE && reason == SUPERSEDED_REASON) {
-            if (DIAG) record(E.socket_reconnect_skipped) {
-                reason(reason)
-                num(K.generation, generation)
+        val established = ready.value == true
+        retire(close = false)
+        val now = nowMs()
+        val superseded = reason == SUPERSEDED_REASON
+        val fastEligible = now >= nextFastRecovery && (!superseded || replacementDelay == null)
+        val wait = when {
+            fastEligible && (established || superseded || closeCode != 1006) -> {
+                nextFastRecovery = now + 30_000
+                if (superseded) replacementDelay = 1000
+                200L
             }
-            return
+            superseded -> (replacementDelay ?: 1000L).also {
+                replacementDelay = (it * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS)
+            }
+            else -> null
         }
-        if (!running) return
-        handle = null
-        _connectionState.value = SignalingConnectionState.DISCONNECTED
-        scheduleReconnect()
+        scheduleReconnect(wait)
     }
 
-    /** A send into a half-dead socket is silently lost, so drop and reopen. */
     private fun onSendRefused() {
-        if (!running) return
-        val lost = handle ?: return
-        pingJob?.cancel()
+        if (!running || handle == null) return
         if (DIAG) record(E.socket_send_refused) {
             ref(K.client, this@SignalingClient)
             num(K.generation, generation)
         }
-        if (DIAG) heartbeatEnd(this, generation)
-        lost.close()
-        handle = null
-        _connectionState.value = SignalingConnectionState.DISCONNECTED
-        scheduleReconnect()
+        val now = nowMs()
+        val fast = ready.value == true && now >= nextFastRecovery
+        retire()
+        if (fast) {
+            nextFastRecovery = now + 30_000
+            // A second refusal while flushing must still advance the normal backoff.
+            reconnectDelayMs = 2_000
+        }
+        scheduleReconnect(if (fast) 200 else null)
     }
 
-    private fun scheduleReconnect() {
-        if (DIAG && reconnectJob?.isActive == true) record(E.socket_retry_cancel) {
-            ref(K.client, this@SignalingClient)
-            num(K.generation, generation)
+    private fun scheduleReconnect(overrideMs: Long? = null) {
+        if (!running || network == null) {
+            if (DIAG) record(E.socket_reconnect_skipped) { num(K.generation, generation) }
+            return
         }
-        reconnectJob?.cancel()
-        val delayMs = reconnectDelayMs
-        reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS)
+        val gen = generation
+        val delayMs = overrideMs ?: reconnectDelayMs
+        if (overrideMs == null) reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS)
         if (DIAG) record(E.socket_retry_armed) {
             ref(K.client, this@SignalingClient)
-            num(K.generation, generation)
+            num(K.generation, gen)
             num(K.delayMs, delayMs)
         }
         reconnectJob = scope.launch {
             delay(delayMs)
-            if (DIAG) record(E.socket_retry_fired) {
-                ref(K.client, this@SignalingClient)
-                flag(K.running, running)
+            synchronized(this@SignalingClient) {
+                if (DIAG) record(E.socket_retry_fired) {
+                    ref(K.client, this@SignalingClient)
+                    flag(K.running, running)
+                }
+                if (running && network != null && gen == generation && reconnectJob === coroutineContext[Job]) open()
             }
-            if (running) open()
         }
     }
 
     companion object {
         const val SUPERSEDED_REASON = "superseded"
         const val PING_INTERVAL_MS = 20_000L
-        private const val NORMAL_CLOSE = 1000
+        private const val JOIN_MS = 2_000L
+        private const val DISPLACEMENT_QUIET_MS = 30_000L
+        private const val TTL_MS = 30_000L
         private const val PING = "ping"
         private const val PONG = "pong"
         private const val MAX_RECONNECT_DELAY_MS = 30_000L
-        private const val MAX_RESEND = 32
+        private const val MAX_RESEND = 64
         private val RESEND_TYPES = setOf(
             SignalingTypes.CALL_OFFER,
+            SignalingTypes.CALL_RINGING,
             SignalingTypes.CALL_ANSWER,
             SignalingTypes.CALL_REJECT,
             SignalingTypes.ICE_CANDIDATE,

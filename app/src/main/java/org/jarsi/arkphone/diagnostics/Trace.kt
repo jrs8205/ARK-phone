@@ -13,6 +13,7 @@ internal interface Fields {
     fun phone(value: String?)
     fun peer(value: String?)
     fun localId(value: String?)
+    fun deliveryId(value: String?)
     fun callId(value: String?)
     fun reason(value: String?)
     fun channel(value: String?)
@@ -22,6 +23,7 @@ internal interface Fields {
 
 internal fun Fields.frame(message: SignalingMessage) {
     frameType(message.type)
+    deliveryId(message.deliveryId)
     peer(message.from ?: message.to)
     val payload = message.payload ?: return
     callId((payload["callId"] as? JsonPrimitive)?.content)
@@ -120,7 +122,9 @@ internal enum class E {
     timer_registration_fire, timer_service_arm, timer_service_cancel, timer_service_fire, timer_speech_arm,
     timer_speech_cancel, timer_speech_fire,
     wake_connect_failed, wake_finished, wake_force, wake_hold_timeout, wake_margin_done, wake_offer_timeout,
-    wake_push, wake_ring_emitted, wake_wait_offer,
+    wake_push, wake_ring_emitted, wake_wait_offer, wake_join,
+    socket_network_wait, socket_network_ready, socket_negotiated, socket_ready_sent,
+    delivery_ack_sent, delivery_ack_received, delivery_redelivery, delivery_duplicate, delivery_expired,
 }
 
 internal enum class K {

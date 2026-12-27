@@ -47,7 +47,7 @@ internal fun clockResponse(response: Response, socket: Long? = null) {
     }
 }
 
-/** Observe, then delegate exactly the same callback. In particular do not answer onClosing here. */
+/** Forward onClosing first so that logging never delays invalidation. */
 internal fun observeSocket(delegate: WebSocketListener): WebSocketListener {
     val id = dial.get()
     dial.remove()
@@ -69,6 +69,7 @@ internal fun observeSocket(delegate: WebSocketListener): WebSocketListener {
         override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) = delegate.onMessage(webSocket, bytes)
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            delegate.onClosing(webSocket, code, reason)
             record(E.socket_peer_closing) {
                 num(K.socket, id)
                 num(K.code, code)
@@ -76,7 +77,6 @@ internal fun observeSocket(delegate: WebSocketListener): WebSocketListener {
                 since(start)
             }
             deviceSnapshot()
-            delegate.onClosing(webSocket, code, reason)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

@@ -17,6 +17,8 @@ import org.jarsi.arkphone.data.SettingsCache
 import org.jarsi.arkphone.di.ApplicationScope
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.voip.AndroidKeystoreArkKeyPairSource
+import org.jarsi.arkphone.voip.AndroidInboxNetwork
+import org.jarsi.arkphone.voip.InboxNetwork
 import org.jarsi.arkphone.voip.ArkAccountClient
 import org.jarsi.arkphone.voip.ArkHttp
 import org.jarsi.arkphone.voip.ArkKeyPairSource
@@ -93,6 +95,10 @@ object VoipModule {
     @Provides
     @Singleton
     fun provideArkKeyPairSource(): ArkKeyPairSource = AndroidKeystoreArkKeyPairSource()
+
+    @Provides
+    @Singleton
+    fun provideInboxNetwork(network: AndroidInboxNetwork): InboxNetwork = network
 
     @Provides
     @Singleton

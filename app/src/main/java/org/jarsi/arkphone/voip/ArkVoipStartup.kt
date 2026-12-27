@@ -4,7 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jarsi.arkphone.data.ArkIdentity
 import org.jarsi.arkphone.diagnostics.*
@@ -42,14 +42,17 @@ class ArkVoipStartup(
             // must open its inbox without waiting for a restart or a call) and
             // on a backup restore, which swaps the code in place: the old
             // client is dropped so the dial happens under the restored one.
-            identities.map { it?.code }.distinctUntilChanged().collect { code ->
+            identities.distinctUntilChanged { a, b ->
+                a?.code == b?.code && a?.deviceToken == b?.deviceToken
+            }.collectLatest { identity ->
+                val code = identity?.code
                 // Whatever the client was dialled under is gone: a removed
                 // identity must not keep its authenticated socket open.
                 if (DIAG) record(E.engine_identity) {
                     peer(code)
                     flag(K.available, code != null)
                 }
-                engine.dropClient()
+                engine.reconcileIdentity(identity)
                 if (code != null) {
                     // Firebase is asked for a token only once an identity
                     // exists — the README promises no network use before

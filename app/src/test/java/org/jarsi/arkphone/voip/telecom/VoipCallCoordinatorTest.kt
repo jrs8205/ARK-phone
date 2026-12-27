@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import org.jarsi.arkphone.voip.DeliverySocket
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,6 +33,32 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
 class VoipCallCoordinatorTest {
+
+    @Test fun repeatedOfferIsAcknowledgedTwiceButRingsAndLogsOnce() = runTest {
+        val wire = DeliverySocket()
+        val engine = wire.engine(backgroundScope)
+        val coordinator = coordinator(backgroundScope, FakeReach(true))
+        backgroundScope.launch { engine.incomingCalls.collect(coordinator::onIncoming) }
+        val wake = async { engine.awaitWake() }
+        runCurrent()
+        wire.open(true)
+        wire.frame("call-offer")
+        advanceTimeBy(550)
+        assertFalse(wake.isCompleted)
+        assertEquals(1, wire.sent.count { it.type == "delivery-ack" })
+        advanceTimeBy(500)
+        assertTrue(wake.isCompleted)
+        session.moveTo(VoipCallState.Ended("no-answer"))
+        runCurrent()
+        wire.frame("call-offer")
+        advanceTimeBy(CARRIER_FALLBACK_GRACE_MS + 1)
+        runCurrent()
+        assertTrue(wake.isCompleted)
+        assertEquals(2, wire.sent.count { it.type == "delivery-ack" })
+        assertEquals(1, telecom.added.size)
+        assertEquals(1, session.calls.count { it == "notifyRinging" })
+        assertEquals(1, callLog.records.size)
+    }
 
     private class FakeSession : VoipMediaSession {
         val calls = mutableListOf<String>()
@@ -1167,6 +1195,41 @@ class VoipCallCoordinatorTest {
         ui.audioController!!.applyMuted(true)
         assertTrue(ui.events.contains("audio muted=true speaker=true"))
         session.moveTo(VoipCallState.Ended("peer-hangup"))
+        runCurrent()
+    }
+
+    @Test fun hangupFiveMillisecondsIntoRegistrationDoesNotBlockTheNextOffer() = runTest {
+        val platform = DelayedTelecom()
+        val sessions = mutableListOf<FakeSession>()
+        val coordinator = VoipCallCoordinator(
+            reachCheck = { _, _ -> true },
+            sessionFactory = { _, _, _, _, _, _, _ -> FakeSession().also { sessions += it } },
+            telecom = platform.registrar(backgroundScope),
+            ui = ui,
+            nicknameForCode = { link.nickname },
+            numberForCode = { link.number },
+            callLog = callLog,
+            missedCalls = {},
+            clock = Clock { testScheduler.currentTime },
+            scope = backgroundScope,
+        )
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp", callId = "first"))
+        advanceTimeBy(5)
+        assertEquals(listOf("add 1"), platform.events)
+        sessions.single().moveTo(VoipCallState.Ended("peer-hangup"))
+        runCurrent()
+        advanceTimeBy(50)
+        platform.firstControl.complete(Unit)
+        platform.disconnectReply.complete(Unit)
+        advanceTimeBy(950)
+        assertFalse("showIncoming" in ui.events)
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp", callId = "second"))
+        runCurrent()
+        assertEquals(2, sessions.size)
+        assertEquals(listOf("notifyRinging"), sessions.last().calls)
+        assertEquals(1, ui.events.count { it == "showIncoming" })
+        assertEquals(1, ui.events.count { it == "openCallScreen" })
+        sessions.last().moveTo(VoipCallState.Ended("peer-hangup"))
         runCurrent()
     }
 }

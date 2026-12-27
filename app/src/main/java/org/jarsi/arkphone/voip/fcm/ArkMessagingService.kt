@@ -5,9 +5,9 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import org.jarsi.arkphone.diagnostics.*
 import org.jarsi.arkphone.voip.VoipEngine
+import org.jarsi.arkphone.voip.WAKE_HOLD_MS
 import javax.inject.Inject
 
 /**
@@ -36,7 +36,7 @@ class ArkMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (message.data["type"] != TYPE_INCOMING_CALL) return
-        val began = traceTime()
+        val began = android.os.SystemClock.elapsedRealtime()
         if (DIAG) {
             record(E.wake_push) {
                 frameType(message.data["type"])
@@ -55,9 +55,9 @@ class ArkMessagingService : FirebaseMessagingService() {
         // needs both through the connect, the flush drain and the ring.
         // Firebase's own budget for this callback is well past the cap here.
         runBlocking {
-            val completed = withTimeoutOrNull(WAKE_HOLD_MS) { engine.awaitWake() }
+            val completed = engine.awaitWake(began)
             if (DIAG) {
-                record(if (completed == null) E.wake_hold_timeout else E.wake_finished) { since(began) }
+                record(if (completed) E.wake_finished else E.wake_hold_timeout) { since(began) }
                 deviceSnapshot()
             }
         }
@@ -74,8 +74,5 @@ class ArkMessagingService : FirebaseMessagingService() {
     private companion object {
         const val TAG = "ArkPhone"
         const val TYPE_INCOMING_CALL = "incoming-call"
-
-        /** Below Firebase's ~10 s intent-handling budget, above connect+drain. */
-        const val WAKE_HOLD_MS = 9_500L
     }
 }

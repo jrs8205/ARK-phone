@@ -37,10 +37,12 @@ interface VoipTelecom {
     fun requestAutomaticSpeaker(id: String)
 
     /**
-     * [onReleased] fires once the platform has actually let go of the call —
-     * always exactly once, even when [id] is not the current call. A carrier
-     * fallback dialed before that point is rejected as a second concurrent
-     * call (field-hit 2026-08-09 16:56).
+     * Detach the call immediately. If registration is in flight, disconnect its
+     * late control without notifying the removed call. The next registration
+     * waits for teardown so Telecom does not reject a concurrent ringing call.
+     * [onReleased] runs once after disconnect, refusal or bounded cleanup timeout,
+     * or immediately for a stale id. Carrier fallback waits for this callback.
+     * A timeout releases the local wait without confirming platform teardown.
      */
     fun remove(id: String, onReleased: () -> Unit = {})
 }

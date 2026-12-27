@@ -35,6 +35,7 @@ internal class Entry(private val kind: E) : Fields {
 
     override fun peer(value: String?) = text("peer", value?.takeIf(code::matches))
     override fun localId(value: String?) = text("localId", value?.takeIf(uuid::matches))
+    override fun deliveryId(value: String?) = text("deliveryId", value?.takeIf(uuid::matches))
     override fun callId(value: String?) = text("callId", value?.takeIf(uuid::matches))
     override fun reason(value: String?) = text("reason", value?.let { if (it in reasons) it else "other" })
     override fun channel(value: String?) = text("channel", value?.takeIf(channels::contains))
@@ -99,6 +100,7 @@ internal class Entry(private val kind: E) : Fields {
         val methodName = Regex("[A-Za-z0-9_$-]{1,160}|<init>|<clinit>")
         val obfuscated = Regex("[a-zA-Z][a-zA-Z0-9]{0,4}(?:[.][a-zA-Z0-9$]{1,8}){0,3}")
         val types = setOf("call-offer", "call-answer", "call-end", "ice-candidate", "call-reject",
+            "delivery-ready", "delivery-accepted", "delivery-ack",
             "call-ringing", "reach-query", "reach-reply", "ping", "pong", "error", "incoming-call")
         val reasons = setOf("superseded", "microphone-failed", "peer-hangup", "local-hangup", "rejected",
             "local-reject", "media-error", "connection-failed", "no-turn", "error", "unknown-type",

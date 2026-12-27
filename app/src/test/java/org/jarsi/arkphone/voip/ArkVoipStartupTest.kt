@@ -3,6 +3,7 @@ package org.jarsi.arkphone.voip
 import org.junit.Assert.assertFalse
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -79,6 +80,31 @@ class ArkVoipStartupTest {
             lastOnOpen = onOpen
             lastOnText = onText
             return StubHandle().also { handles += it }
+        }
+    }
+
+    @Test fun startupAndPushShareTheDialInEitherOrderAndAfterOpen() = runTest {
+        for (order in 0..2) {
+            val connector = StartupConnector()
+            val repository = TestArkIdentityRepository(ArkIdentity("ARK-AAAA-AAAA", "A", "t"))
+            val engine = VoipEngine(repository, connector, VoipConfig("https://w"), backgroundScope)
+            val calls = mutableListOf<IncomingArkCall>()
+            val startup = ArkVoipStartup(engine, { calls += it }, {}, repository.state, backgroundScope, proximity())
+            if (order != 0) startup.onAppStart()
+            runCurrent()
+            if (order == 2) connector.lastOnOpen!!()
+            val wake = async { engine.awaitWake() }
+            runCurrent()
+            if (order == 0) startup.onAppStart()
+            runCurrent()
+            assertEquals(1, connector.handles.size)
+            if (order != 2) connector.lastOnOpen!!()
+            connector.lastOnText!!("""{"type":"call-offer","from":"ARK-BBBB-BBBB","payload":{"sdp":"queued"}}""")
+            advanceTimeBy(600)
+            runCurrent()
+            assertEquals("queued", calls.single().offerSdp)
+            assertFalse(connector.handles.single().closed)
+            wake.cancel()
         }
     }
 

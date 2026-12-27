@@ -89,15 +89,26 @@ class SignalingClientTest {
     }
 
     @Test
-    fun `a superseded close is not an error and never reconnects`() = runTest {
+    fun `the first superseded close recovers quickly and repeated replacements back off`() = runTest {
         val connector = FakeConnector()
         val client = client(connector, backgroundScope)
         client.start()
         connector.opens()
-        connector.lastOnClosed!!(1000, SignalingClient.SUPERSEDED_REASON)
-        advanceTimeBy(60_000)
+        val close = connector.lastOnClosed!!
+        close(1000, SignalingClient.SUPERSEDED_REASON)
+        assertEquals(SignalingConnectionState.DISCONNECTED, client.connectionState.value)
+        close(1000, "late")
+        advanceTimeBy(900)
         runCurrent()
-        assertEquals(1, connector.handles.size)
+        assertEquals(2, connector.handles.size)
+        connector.opens()
+        connector.lastOnClosed!!(1000, SignalingClient.SUPERSEDED_REASON)
+        advanceTimeBy(900)
+        runCurrent()
+        assertEquals(2, connector.handles.size)
+        advanceTimeBy(1200)
+        runCurrent()
+        assertEquals(3, connector.handles.size)
         client.stop()
     }
 
@@ -248,7 +259,7 @@ class SignalingClientTest {
             client.send(SignalingMessage(type = SignalingTypes.CALL_END, to = "ARK-BBBB-BBBB")),
         )
         assertEquals(SignalingConnectionState.DISCONNECTED, client.connectionState.value)
-        advanceTimeBy(1_100)
+        advanceTimeBy(900)
         runCurrent()
         assertEquals(2, connector.handles.size)
         client.stop()
@@ -390,7 +401,7 @@ class SignalingClientTest {
         connector.handles.single().accepts = false
         // One critical frame, then enough candidates to fill the cap of 32.
         client.send(SignalingMessage(type = SignalingTypes.CALL_ANSWER, to = "ARK-BBBB-BBBB"))
-        repeat(31) { i ->
+        repeat(63) { i ->
             client.send(
                 SignalingMessage(
                     type = SignalingTypes.ICE_CANDIDATE,
@@ -426,7 +437,7 @@ class SignalingClientTest {
         connector.opens()
         val resent = connector.handles[2].sent.mapNotNull { SignalingJson.decode(it) }
         assertTrue(resent.any { it.type == SignalingTypes.CALL_ANSWER })
-        assertEquals(32, resent.size)
+        assertEquals(64, resent.size)
         client.stop()
     }
 
@@ -473,5 +484,30 @@ class SignalingClientTest {
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(1, connector.handles.size)
+    }
+
+    @Test
+    fun `only a quiet open socket restores fast recovery from displacement`() = runTest {
+        val connector = FakeConnector()
+        val client = SignalingClient(connector, "https://w", "ARK-AAAA-AAAA", "token-abc",
+            backgroundScope, nowMs = { testScheduler.currentTime })
+        client.start()
+        fun displace(afterMs: Long, expectedWait: Long) {
+            connector.opens()
+            advanceTimeBy(afterMs)
+            val before = connector.handles.size
+            connector.lastOnClosed!!(1000, SignalingClient.SUPERSEDED_REASON)
+            advanceTimeBy(expectedWait)
+            assertEquals("early dial after displacement $before", before, connector.handles.size)
+            runCurrent()
+            assertEquals("late dial after displacement $before", before + 1, connector.handles.size)
+        }
+        for (wait in listOf(200L, 1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000)) {
+            displace(500, wait)
+        }
+        displace(29_999, 30_000)
+        displace(30_000, 200)
+        displace(500, 1000)
+        client.stop()
     }
 }

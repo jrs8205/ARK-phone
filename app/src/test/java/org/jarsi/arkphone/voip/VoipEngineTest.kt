@@ -185,7 +185,7 @@ class VoipEngineTest {
     }
 
     @Test
-    fun aWakeForcesAFreshSocketEvenWhenTheOldOneClaimsConnected() = runTest {
+    fun aWakeJoinsTheSocketThatJustOpened() = runTest {
         val connector = EngineConnector()
         val engine = engine(connector, backgroundScope)
         val connecting = async { engine.connect() }
@@ -196,8 +196,7 @@ class VoipEngineTest {
         // only a NEW connection flushes the queued offer.
         val wake = async { engine.awaitWake() }
         runCurrent()
-        assertEquals(2, connector.handles.size)
-        connector.opens()
+        assertEquals(1, connector.handles.size)
         advanceTimeBy(WAKE_OFFER_WINDOW_MS + WAKE_RING_MARGIN_MS + 100)
         runCurrent()
         assertTrue(wake.isCompleted)
@@ -247,7 +246,7 @@ class VoipEngineTest {
     }
 
     @Test
-    fun awaitWakeHoldsPastTheDrainUntilTheOfferRings() = runTest {
+    fun aHandoffWithoutAnAdmittedRingDoesNotReleaseTheWake() = runTest {
         // A reach-query wake: the flush is empty, the offer follows the reach
         // reply a second or two later. Dropping the wake lock after the drain
         // left the offer unprocessed on a dozing phone (2026-09-21 16:12).
@@ -263,6 +262,9 @@ class VoipEngineTest {
         runCurrent()
         assertFalse(wake.isCompleted)
         advanceTimeBy(WAKE_RING_MARGIN_MS + 1)
+        runCurrent()
+        assertFalse(wake.isCompleted)
+        advanceTimeBy(WAKE_OFFER_WINDOW_MS)
         runCurrent()
         assertTrue(wake.isCompleted)
     }

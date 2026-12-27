@@ -24,7 +24,12 @@ data class IncomingArkCall(
     /** The caller's stamp for this attempt; null from an older build. */
     val callId: String? = null,
     val technicalEnds: Boolean = false,
-)
+) {
+    // Set only by the inbox after reconciliation. Neither hook belongs on the wire.
+    internal var stillCurrent: () -> Boolean = { true }
+    internal var handled: () -> Unit = {}
+    internal var ringing: () -> Unit = {}
+}
 
 /**
  * The inbox flushes every message queued for this account in the last 30 s,
@@ -48,7 +53,7 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
         }
         when (message.type) {
             SignalingTypes.CALL_OFFER -> {
-                val sdp = message.payload?.get("sdp")?.jsonPrimitive?.content
+                val sdp = (message.payload?.get("sdp") as? JsonPrimitive)?.content
                 if (sdp == null) {
                     if (DIAG) record(E.drain_missing_offer) { frame(message) }
                     continue
@@ -88,7 +93,7 @@ fun reconcileFlush(messages: List<SignalingMessage>): IncomingArkCall? {
             }
             SignalingTypes.ICE_CANDIDATE -> {
                 val candidate =
-                    message.payload?.get("candidate")?.jsonPrimitive?.content ?: continue
+                    (message.payload?.get("candidate") as? JsonPrimitive)?.content ?: continue
                 // Same stamp rule as the cancels: an earlier attempt's late
                 // candidates can trail the live offer in the flush, and
                 // seeding them would poison the new session's ICE.

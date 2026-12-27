@@ -11,6 +11,7 @@ data class SignalingMessage(
     val to: String? = null,
     val from: String? = null,
     val payload: JsonObject? = null,
+    val deliveryId: String? = null,
 )
 
 object SignalingTypes {

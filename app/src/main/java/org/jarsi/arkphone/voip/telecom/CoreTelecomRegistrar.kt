@@ -11,12 +11,27 @@ import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import org.jarsi.arkphone.di.ApplicationScope
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** The suspend boundary of CallsManager.addCall, including its late control callback. */
+internal fun interface TelecomAddCall {
+    suspend fun addCall(
+        callAttributes: CallAttributesCompat,
+        onAnswer: suspend (Int) -> Unit,
+        onDisconnect: suspend (DisconnectCause) -> Unit,
+        onSetActive: suspend () -> Unit,
+        onSetInactive: suspend () -> Unit,
+        block: CallControlScope.() -> Unit,
+    )
+}
 
 /**
  * Real `androidx.core.telecom` registration. `addCall` suspends for the whole
@@ -24,18 +39,34 @@ import javax.inject.Singleton
  * for `setActive` and `disconnect`.
  */
 @Singleton
-class CoreTelecomRegistrar @Inject constructor(
-    @ApplicationContext private val context: Context,
-    @ApplicationScope private val scope: CoroutineScope,
+class CoreTelecomRegistrar internal constructor(
+    private val scope: CoroutineScope,
+    private val register: () -> Unit,
+    private val callsManager: TelecomAddCall,
 ) : VoipTelecom {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        @ApplicationScope scope: CoroutineScope,
+    ) : this(scope, CallsManager(context))
 
-    private val callsManager = CallsManager(context)
+    private constructor(scope: CoroutineScope, manager: CallsManager) : this(
+        scope,
+        { manager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE) },
+        TelecomAddCall(manager::addCall),
+    )
+
     private var registered = false
 
-    private var sessionJob: Job? = null
+    private class Registration(val id: String) {
+        val control = CompletableDeferred<CallControlScope?>()
+        lateinit var job: Job
+    }
+
+    private var active: Registration? = null
+    private val currentId get() = active?.id
+    private var lastRelease = CompletableDeferred(Unit)
     private var endpointJob: Job? = null
     private var controlScope: CallControlScope? = null
-    private var currentId: String? = null
 
     /** An answer that arrived before addCall handed its scope back. */
     private var pendingAnswer = false
@@ -60,7 +91,7 @@ class CoreTelecomRegistrar @Inject constructor(
         onFailed: () -> Unit,
     ): Boolean = try {
         if (!registered) {
-            callsManager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
+            register()
             registered = true
         }
         val attributes = CallAttributesCompat(
@@ -77,7 +108,8 @@ class CoreTelecomRegistrar @Inject constructor(
             // call, a hold request) into a dropped internet call.
             callCapabilities = 0,
         )
-        currentId = handle.id
+        val registration = Registration(handle.id)
+        active = registration
         controlScope = null
         // remove() clears the pending stash only when it still owns the
         // call; a mismatch on a torn-down path can leave a previous call's
@@ -90,10 +122,13 @@ class CoreTelecomRegistrar @Inject constructor(
         endpoints = emptyList()
         if (DIAG) record(E.telecom_add) { localId(handle.id) }
         Log.i(TAG, "ARK telecom add id=${handle.id}")
-        sessionJob = scope.launch {
+        // Publish the job before Main.immediate can run an inline refusal or removal.
+        val previousRelease = lastRelease
+        registration.job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                // addCall suspends for the whole session, so this job stays
-                // alive until the call ends or remove() cancels it.
+                // Telecom rejects a second incoming call while the first is still ringing.
+                previousRelease.await()
+                if (active !== registration) return@launch
                 if (DIAG) record(E.telecom_register) { localId(handle.id) }
                 Log.i(TAG, "ARK addCall begins id=${handle.id}")
                 callsManager.addCall(
@@ -104,8 +139,8 @@ class CoreTelecomRegistrar @Inject constructor(
                         // Telecom if the answer callback cannot complete.
                         // 1.0.1 rethrows after replying false. Cancellation
                         // terminates the callback without crashing its parent.
-                        if (!onSystemAnswer()) {
-                            throw kotlinx.coroutines.CancellationException("ARK microphone unavailable")
+                        if (active !== registration || !onSystemAnswer()) {
+                            throw kotlinx.coroutines.CancellationException("ARK answer unavailable")
                         }
                     },
                     onDisconnect = { cause ->
@@ -113,16 +148,18 @@ class CoreTelecomRegistrar @Inject constructor(
                             localId(handle.id)
                             num(K.disconnect, cause.code)
                         }
-                        onSystemDisconnect()
+                        if (active === registration) onSystemDisconnect()
                     },
                     onSetActive = { if (DIAG) record(E.telecom_active) { localId(handle.id) } },
                     onSetInactive = { if (DIAG) record(E.telecom_inactive) { localId(handle.id) } },
                 ) {
-                    if (currentId != handle.id) return@addCall
+                    // Even a removed call still owes Telecom a disconnect on this control.
+                    registration.control.complete(this)
+                    if (active !== registration) return@addCall
                     controlScope = this
                     if (DIAG) record(E.telecom_ready) { localId(handle.id) }
                     onReady()
-                    if (currentId != handle.id) return@addCall
+                    if (active !== registration) return@addCall
                     endpointJob = scope.launch {
                         var current: Int? = null
                         fun report() {
@@ -173,9 +210,13 @@ class CoreTelecomRegistrar @Inject constructor(
                 Log.w(TAG, "Telecom refused the ARK call", e)
                 // add() already returned true; without this the coordinator
                 // would keep ringing a call the platform never accepted.
-                if (currentId == handle.id) onFailed()
+                if (active === registration) onFailed()
+            } finally {
+                // Refusal or removal before submission leaves no control to wait for.
+                registration.control.complete(null)
             }
         }
+        registration.job.start()
         true
     } catch (e: Exception) {
         if (DIAG) record(E.telecom_failure) {
@@ -274,34 +315,42 @@ class CoreTelecomRegistrar @Inject constructor(
             localId(id)
             flag(K.current, currentId == id)
         }
-        if (currentId != id) {
+        val registration = active
+        if (registration == null || registration.id != id) {
             onReleased()
             return
         }
-        val control = controlScope
-        currentId = null
+        active = null
         controlScope = null
         pendingAnswer = false
         pendingSpeaker = null
         endpointJob?.cancel()
         endpointJob = null
         endpoints = emptyList()
-        val job = sessionJob
-        sessionJob = null
+        // Publish the gate before launch. Keep only a completion signal for the next
+        // add, never the old job with its call handle and callbacks.
+        val released = CompletableDeferred<Unit>()
+        lastRelease = released
         scope.launch {
-            val result = runCatching { control?.disconnect(DisconnectCause(DisconnectCause.LOCAL)) }
+            val result = runCatching {
+                withTimeout(RELEASE_TIMEOUT_MS) {
+                    registration.control.await()?.disconnect(DisconnectCause(DisconnectCause.LOCAL))
+                }
+            }
             if (DIAG) record(E.telecom_released) {
                 localId(id)
                 num(K.disconnect, DisconnectCause.LOCAL)
                 flag(K.ok, result.getOrNull() is androidx.core.telecom.CallControlResult.Success)
                 result.exceptionOrNull()?.let { failure(it) }
             }
-            job?.cancel()
+            registration.job.cancel()
             onReleased()
-        }
+        }.invokeOnCompletion { released.complete(Unit) }
     }
 
     private companion object {
+        // Match the existing registration budget. A lost platform reply must not stall later calls.
+        const val RELEASE_TIMEOUT_MS = 5_000L
         const val TAG = "ArkPhone"
     }
 }

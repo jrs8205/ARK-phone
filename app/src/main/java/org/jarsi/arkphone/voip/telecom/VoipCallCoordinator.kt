@@ -367,7 +367,7 @@ class VoipCallCoordinator(
         Log.i(TAG, "ARK onIncoming from=${call.fromCode} active=${active != null}")
         if (active != null) {
             if (DIAG) record(E.call_drop_busy) { callId(call.callId) }
-            return
+            return call.handled()
         }
         if (heldForRestore) {
             if (DIAG) record(E.call_drop_restore) {
@@ -375,7 +375,7 @@ class VoipCallCoordinator(
                 flag(K.busy, active != null)
             }
             Log.i(TAG, "ARK onIncoming dropped: restore in progress")
-            return
+            return call.handled()
         }
         val generation = restoreGeneration
         scope.launch {
@@ -395,7 +395,7 @@ class VoipCallCoordinator(
                     flag(K.busy, active != null)
                 }
                 Log.i(TAG, "ARK onIncoming dropped: internet calls disabled")
-                return@launch
+                return@launch call.handled()
             }
             // Preserve admission policy. Recheck at answer and after promotion.
             if (!hasMicPermission()) {
@@ -404,7 +404,7 @@ class VoipCallCoordinator(
                     flag(K.busy, active != null)
                 }
                 Log.i(TAG, "ARK onIncoming dropped: no mic permission")
-                return@launch
+                return@launch call.handled()
             }
             val number = numberForCode(call.fromCode)
             val nickname = nicknameForCode(call.fromCode)
@@ -416,7 +416,7 @@ class VoipCallCoordinator(
                     flag(K.busy, active != null)
                 }
                 Log.i(TAG, "ARK onIncoming dropped: no local link")
-                return@launch
+                return@launch call.handled()
             }
             // The same rules a carrier call answers to; an evaluator fault
             // must not silence a linked caller.
@@ -427,18 +427,18 @@ class VoipCallCoordinator(
                     flag(K.busy, active != null)
                 }
                 Log.i(TAG, "ARK onIncoming dropped: blocked")
-                return@launch
+                return@launch call.handled()
             }
             // Re-checked after the suspensions above: a restore may have
             // taken the hold — or come and gone — while the link cache or
             // the rules were loading.
-            if (active != null || heldForRestore || generation != restoreGeneration) {
+            if (active != null || heldForRestore || generation != restoreGeneration || !call.stillCurrent()) {
                 if (DIAG) record(E.call_drop_changed) {
                     callId(call.callId)
                     flag(K.busy, active != null)
                 }
                 Log.i(TAG, "ARK onIncoming dropped: restore during admission")
-                return@launch
+                return@launch call.handled()
             }
             if (DIAG) record(E.call_admit) {
                 callId(call.callId)
@@ -446,6 +446,7 @@ class VoipCallCoordinator(
                 since(began)
             }
             ring(call, number, nickname)
+            call.handled()
         }
     }
 
@@ -525,6 +526,7 @@ class VoipCallCoordinator(
                 if (ready) {
                     session.notifyRinging()
                     ui.openCallScreen()
+                    call.ringing()
                     if (DIAG) record(E.call_ringing) {
                         localId(id)
                         callId(call.callId)
