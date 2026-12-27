@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import org.jarsi.arkphone.util.Clock
 import org.jarsi.arkphone.voip.ArkLink
 import org.jarsi.arkphone.voip.IncomingArkCall
+import org.jarsi.arkphone.voip.ReachResult
 import org.jarsi.arkphone.voip.VoipCallState
 import org.jarsi.arkphone.voip.VoipMediaSession
 import org.junit.Assert.assertEquals
@@ -181,15 +182,14 @@ class VoipCallCoordinatorTest {
         override fun unreadMissedCount(): Int = records.count { it.type == ArkCallType.MISSED }
     }
 
-    private class FakeReach(var reachable: Boolean, private val delayMs: Long = 0L) {
-        val queries = mutableListOf<String>()
-        suspend fun reach(code: String, timeoutMs: Long): Boolean {
-            queries += code
+    private class FakeReach(private val reachable: Boolean, private val delayMs: Long = 0L) :
+        suspend (String, Long) -> ReachResult {
+        override suspend fun invoke(code: String, timeoutMs: Long): ReachResult {
             // A real reach answers from the socket thread, so the caller
             // resumes as a dispatched task, not inside the launch that
             // started it.
             if (delayMs > 0L) delay(delayMs)
-            return reachable
+            return if (reachable) ReachResult.ONLINE else ReachResult.OFFLINE
         }
     }
 
@@ -225,7 +225,7 @@ class VoipCallCoordinatorTest {
 
     private fun coordinator(
         scope: CoroutineScope,
-        reach: FakeReach,
+        reach: suspend (String, Long) -> ReachResult,
         nicknameFor: (String) -> String? = { "Jarsi" },
         numberFor: (String) -> String? = { "+358 44 5552841" },
         blockCheck: suspend (String?) -> Boolean = { false },
@@ -234,7 +234,7 @@ class VoipCallCoordinatorTest {
         refreshLinks: suspend () -> Unit = {},
         carrierFeed: Flow<String?> = carrierRinging,
     ) = VoipCallCoordinator(
-        reachCheck = { code, timeout -> reach.reach(code, timeout) },
+        reachCheck = reach,
         sessionFactory = { _, _, _, _, callId, _, _ ->
             createdCallIds += callId
             session
@@ -473,6 +473,28 @@ class VoipCallCoordinatorTest {
         // afterwards would leave a call nothing can ever remove.
         assertFalse(ui.events.contains("added"))
         assertFalse(ui.events.contains("openCallScreen"))
+    }
+
+    @Test fun refusedWakeFallsBackAtTheReplyAndNeverPlacesAnOffer() = runTest {
+        val wire = DeliverySocket()
+        val engine = wire.engine(backgroundScope)
+        val coordinator = coordinator(backgroundScope, engine::reach)
+        val fallbacks = mutableListOf<Long>()
+        assertTrue(coordinator.startCall(link) { fallbacks += testScheduler.currentTime })
+        runCurrent()
+        wire.open(true)
+        runCurrent()
+        assertEquals(link.code, wire.sent.single { it.type == "reach-query" }.to)
+        advanceTimeBy(37)
+        assertTrue(fallbacks.isEmpty())
+        wire.text("""{"type":"reach-reply","from":"${link.code}","payload":{"online":false,"limited":true}}""")
+        runCurrent()
+        assertEquals(listOf(37L), fallbacks)
+        wire.text("""{"type":"reach-reply","from":"${link.code}","payload":{"online":true}}""")
+        advanceTimeBy(VOIP_REACH_TIMEOUT_MS + 1)
+        assertEquals(listOf(37L), fallbacks)
+        assertFalse(session.calls.contains("placeCall"))
+        assertEquals(listOf(telecom.added.single()), telecom.removed)
     }
 
     @Test
@@ -1202,7 +1224,7 @@ class VoipCallCoordinatorTest {
         val platform = DelayedTelecom()
         val sessions = mutableListOf<FakeSession>()
         val coordinator = VoipCallCoordinator(
-            reachCheck = { _, _ -> true },
+            reachCheck = { _, _ -> ReachResult.ONLINE },
             sessionFactory = { _, _, _, _, _, _, _ -> FakeSession().also { sessions += it } },
             telecom = platform.registrar(backgroundScope),
             ui = ui,

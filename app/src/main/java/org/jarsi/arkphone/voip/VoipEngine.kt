@@ -227,7 +227,7 @@ class VoipEngine @Inject constructor(
         return opened
     }
 
-    suspend fun reach(peerCode: String, timeoutMs: Long): Boolean =
+    suspend fun reach(peerCode: String, timeoutMs: Long): ReachResult =
         withTimeoutOrNull(timeoutMs) {
             val job = if (DIAG) kotlin.coroutines.coroutineContext[Job] else null
             if (DIAG) record(E.connect_reach) {
@@ -235,10 +235,10 @@ class VoipEngine @Inject constructor(
                 num(K.timeoutMs, timeoutMs)
                 ref(K.request, job)
             }
-            if (!connect()) return@withTimeoutOrNull false
-            val active = client ?: return@withTimeoutOrNull false
+            if (!connect()) return@withTimeoutOrNull ReachResult.FAILED
+            val active = client ?: return@withTimeoutOrNull ReachResult.FAILED
             active.reach(peerCode, timeoutMs)
-        } ?: false
+        } ?: ReachResult.TIMEOUT
 
     fun send(message: SignalingMessage): Boolean {
         val active = client

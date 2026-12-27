@@ -11,7 +11,7 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Boundary that hides OkHttp so the client logic is unit-testable. */
 interface WebSocketConnector {
@@ -51,6 +51,8 @@ interface WebSocketHandle {
 
 enum class SignalingConnectionState { DISCONNECTED, CONNECTING, CONNECTED }
 
+enum class ReachResult { ONLINE, LIMITED, OFFLINE, TIMEOUT, FAILED }
+
 /**
  * The device's inbox socket. One instance per process: it opens
  * `/connect/<own code>` with the per-device bearer and stays open while the
@@ -71,7 +73,7 @@ class SignalingClient(
     internal val events = Channel<InboxEvent>(256)
     override val incoming = events.receiveAsFlow().mapNotNull { (it as? InboxEvent.Received)?.frame }
     private val ready = MutableStateFlow<Boolean?>(null)
-    private val pendingReach = mutableMapOf<String, CompletableDeferred<Boolean>>()
+    private val pendingReach = mutableMapOf<String, CompletableDeferred<ReachResult>>()
     private data class Pending(val frame: SignalingMessage, val until: Long, var retries: Int = 0)
     private val resendQueue = ArrayDeque<Pending>()
     private var acknowledgements = false
@@ -287,8 +289,8 @@ class SignalingClient(
         }
     }
 
-    suspend fun reach(peer: String, timeoutMs: Long): Boolean {
-        val pending = CompletableDeferred<Boolean>()
+    suspend fun reach(peer: String, timeoutMs: Long): ReachResult {
+        val pending = CompletableDeferred<ReachResult>()
         val started = traceTime()
         if (DIAG) record(E.reach_query) {
             peer(peer)
@@ -296,17 +298,20 @@ class SignalingClient(
             num(K.timeoutMs, timeoutMs)
         }
         synchronized(pendingReach) { pendingReach[peer] = pending }
+        var result = ReachResult.FAILED
         try {
-            if (!send(SignalingMessage(type = SignalingTypes.REACH_QUERY, to = peer))) return false
-            return withTimeoutOrNull(timeoutMs) { pending.await() } ?: false
+            if (send(SignalingMessage(type = SignalingTypes.REACH_QUERY, to = peer))) {
+                result = withTimeoutOrNull(timeoutMs) { pending.await() } ?: ReachResult.TIMEOUT
+            }
+            return result
         } finally {
+            synchronized(pendingReach) { pendingReach.remove(peer, pending) }
             if (DIAG) record(E.reach_end) {
                 peer(peer)
                 ref(K.query, pending)
                 since(started)
-                flag(K.online, pending.isCompleted)
+                flag(K.online, result == ReachResult.ONLINE)
             }
-            synchronized(pendingReach) { pendingReach.remove(peer) }
         }
     }
 
@@ -476,13 +481,21 @@ class SignalingClient(
 
     private fun onReachReply(message: SignalingMessage) {
         val peer = message.from ?: return
-        val online = message.payload?.get("online")?.jsonPrimitive?.booleanOrNull ?: return
+        val payload = message.payload ?: return
+        val online = (payload["online"] as? JsonPrimitive)?.booleanOrNull ?: return
+        val pending = synchronized(pendingReach) { pendingReach[peer] }
         if (DIAG) record(E.reach_reply) {
             frame(message)
-            ref(K.query, synchronized(pendingReach) { pendingReach[peer] })
+            ref(K.query, pending)
         }
-        if (!online) return
-        synchronized(pendingReach) { pendingReach[peer] }?.complete(true)
+        if (pending == null) return
+        val result = when {
+            online -> ReachResult.ONLINE
+            payload["waking"] == JsonPrimitive(true) -> return
+            payload["limited"] == JsonPrimitive(true) -> ReachResult.LIMITED
+            else -> ReachResult.OFFLINE
+        }
+        pending.complete(result)
     }
 
     private fun onClosed(closeCode: Int, reason: String) {

@@ -21,6 +21,7 @@ import org.jarsi.arkphone.voip.ArkCallAdmission
 import org.jarsi.arkphone.voip.ArkLink
 import org.jarsi.arkphone.voip.IncomingArkCall
 import org.jarsi.arkphone.voip.MICROPHONE_FAILED
+import org.jarsi.arkphone.voip.ReachResult
 import org.jarsi.arkphone.voip.VoipCallGateway
 import org.jarsi.arkphone.voip.VoipCallState
 import org.jarsi.arkphone.voip.VoipMediaSession
@@ -71,7 +72,7 @@ private const val LOCAL_REJECT_REASON = "local-reject"
  * this path degrades to a carrier call, never to silence.
  */
 class VoipCallCoordinator(
-    private val reachCheck: suspend (code: String, timeoutMs: Long) -> Boolean,
+    private val reachCheck: suspend (code: String, timeoutMs: Long) -> ReachResult,
     private val sessionFactory: VoipMediaSessionFactory,
     private val telecom: VoipTelecom,
     private val ui: VoipCallUi,
@@ -332,8 +333,9 @@ class VoipCallCoordinator(
                 peer(link.code)
                 num(K.timeoutMs, VOIP_REACH_TIMEOUT_MS)
             }
-            val reachable = runCatching { reachCheck(link.code, VOIP_REACH_TIMEOUT_MS) }
-                .getOrDefault(false)
+            val result = runCatching { reachCheck(link.code, VOIP_REACH_TIMEOUT_MS) }
+                .getOrDefault(ReachResult.FAILED)
+            val reachable = result == ReachResult.ONLINE
             if (DIAG) record(E.timer_reach_done) {
                 localId(call.handle.id)
                 flag(K.reachable, reachable)
@@ -343,6 +345,7 @@ class VoipCallCoordinator(
             if (!reachable) {
                 if (DIAG) record(E.fallback_reach) {
                     localId(call.handle.id)
+                    choice(K.reachResult, result)
                     since(began)
                 }
                 fallBack(call)

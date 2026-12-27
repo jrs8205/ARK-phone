@@ -221,14 +221,14 @@ class VoipEngineTest {
                 payload = buildJsonObject { put("online", true) },
             ),
         )
-        assertTrue(reachable.await())
+        assertEquals(ReachResult.ONLINE, reachable.await())
     }
 
     @Test
-    fun reachOnAnUnregisteredDeviceIsFalseNotAnException() = runTest {
+    fun reachWithoutALocalAccountReportsFailure() = runTest {
         val connector = EngineConnector()
         val engine = engine(connector, backgroundScope, identity = null)
-        assertFalse(engine.reach("ARK-BBBB-BBBB", 4_000))
+        assertEquals(ReachResult.FAILED, engine.reach("ARK-BBBB-BBBB", 4_000))
     }
 
     @Test
@@ -242,7 +242,7 @@ class VoipEngineTest {
         advanceTimeBy(5_100)
         runCurrent()
         assertTrue(reachable.isCompleted)
-        assertFalse(reachable.await())
+        assertEquals(ReachResult.TIMEOUT, reachable.await())
     }
 
     @Test

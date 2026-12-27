@@ -5,11 +5,17 @@ import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.RingtoneManager
 import android.os.Looper
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.Locale
+import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.model.AnnounceMode
 import org.jarsi.arkphone.testing.FakeVoipCallGateway
 import org.jarsi.arkphone.ui.incall.InCallActivity
@@ -314,7 +320,55 @@ class IncomingRingNotificationTest {
 
     @Test fun newArkChannelsDoNotAskToBypassDnd() {
         for (id in listOf(CallNotifications.CHANNEL_INCOMING_ARK, CallNotifications.CHANNEL_INCOMING_ARK_SILENT)) {
-            assertFalse(id, manager.getNotificationChannel(id).canBypassDnd())
+            val channel = manager.getNotificationChannel(id)
+            assertFalse(id, channel.canBypassDnd())
+            assertEquals(id, NotificationManager.IMPORTANCE_HIGH, channel.importance)
+            assertTrue(id, channel.shouldVibrate())
+            if (id == CallNotifications.CHANNEL_INCOMING_ARK) {
+                assertEquals(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), channel.sound)
+                assertEquals(AudioAttributes.USAGE_NOTIFICATION_RINGTONE, channel.audioAttributes.usage)
+            } else {
+                assertNull(channel.sound)
+            }
+        }
+    }
+
+    @Test fun localeChangeRenamesBothArkChannelsAndKeepsUserChoices() {
+        val channels = mapOf(
+            CallNotifications.CHANNEL_INCOMING_ARK to R.string.notification_channel_incoming_ark,
+            CallNotifications.CHANNEL_INCOMING_ARK_SILENT to R.string.notification_channel_incoming_ark_silent,
+        )
+        fun localized(language: String) = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) },
+        )
+        val english = localized("en")
+        val finnish = localized("fi")
+        val customSound = Uri.parse("content://media/internal/audio/media/123")
+        fun checkChoices(id: String) {
+            val channel = manager.getNotificationChannel(id)
+            assertEquals(id, customSound, channel.sound)
+            assertFalse(id, channel.shouldVibrate())
+            assertEquals(id, NotificationManager.IMPORTANCE_LOW, channel.importance)
+            assertTrue(id, channel.canBypassDnd())
+        }
+        for ((id, name) in channels) {
+            val channel = manager.getNotificationChannel(id)
+            manager.deleteNotificationChannel(id)
+            channel.name = english.getString(name)
+            channel.setSound(customSound, channel.audioAttributes)
+            channel.enableVibration(false)
+            channel.importance = NotificationManager.IMPORTANCE_LOW
+            channel.setBypassDnd(true)
+            manager.createNotificationChannel(channel)
+            checkChoices(id)
+            assertNotEquals(finnish.getString(name), manager.getNotificationChannel(id).name.toString())
+        }
+        CallNotifications(finnish, IncomingRingPlayer(output)) {
+            java.util.Optional.of(FakeVoipCallGateway())
+        }.ensureChannels()
+        for ((id, name) in channels) {
+            assertEquals(id, finnish.getString(name), manager.getNotificationChannel(id).name.toString())
+            checkChoices(id)
         }
     }
 

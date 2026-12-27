@@ -43,6 +43,7 @@ internal fun Fields.frame(message: SignalingMessage) {
     reason(((payload["reason"] ?: payload["code"]) as? JsonPrimitive)?.content)
     flag(K.online, (payload["online"] as? JsonPrimitive)?.booleanOrNull)
     flag(K.waking, (payload["waking"] as? JsonPrimitive)?.booleanOrNull)
+    flag(K.limited, (payload["limited"] as? JsonPrimitive)?.booleanOrNull)
     flag(K.technicalEnds, (payload["technicalEnds"] as? JsonPrimitive)?.booleanOrNull)
 }
 
@@ -146,10 +147,10 @@ internal enum class K {
     dataSaver, decoded, delayMs, deviceLocked, direct, direction, disconnect, draining, durationMs, earpiece,
     enabled, ethernet, exempt, exitReason, exitStatus, exitTimeMs, extra, favorites, filter, flags, focused,
     foreground, fullScreen, fullScreenAccess, generation, handle, held, hidden, high, http, id, idle,
-    importance, interactive, interrupted, intervalSeconds, keep, linked, listeners, locked, marker, matched,
+    importance, interactive, interrupted, intervalSeconds, keep, limited, linked, listeners, locked, marker, matched,
     matches, microphone, missed, mode, muted, notificationVolume, notifications, notifyPeer, offsetMs, ok,
     online, originalPriority, path, pending, posted, powerSave, precisionMs, prefixes, prepared, previousPid,
-    priority, promoted, query, queued, quiet, reachable, ready, receivedMs, registered, remaining,
+    priority, promoted, query, queued, quiet, reachable, reachResult, ready, receivedMs, registered, remaining,
     remainingMs, repeatAllowed, repeatMinutes, request, restricted, reused, ringVolume, ringer, ringing,
     rings, route, routes, rttMs, running, runningCalls, schedule, sdk, sentMs, serverMs, session, signal,
     silent, simLimited, socket, sound, speaker, standbyBucket, startComponent, startElapsed, startId,

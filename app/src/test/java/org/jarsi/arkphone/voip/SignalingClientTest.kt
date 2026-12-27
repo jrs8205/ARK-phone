@@ -151,7 +151,7 @@ class SignalingClientTest {
     }
 
     @Test
-    fun `reach returns true when the peer answers online`() = runTest {
+    fun `reach reports online when the peer answers online`() = runTest {
         val connector = FakeConnector()
         val client = client(connector, backgroundScope)
         client.start()
@@ -168,7 +168,53 @@ class SignalingClientTest {
                 payload = buildJsonObject { put("online", true) },
             ),
         )
-        assertTrue(result.await())
+        assertEquals(ReachResult.ONLINE, result.await())
+        client.stop()
+    }
+
+    @Test
+    fun `an exhausted budget ends reach immediately and a late online cannot reverse it`() = runTest {
+        val wire = FakeConnector()
+        val client = client(wire, backgroundScope)
+        client.start()
+        wire.opens()
+        val result = async { client.reach("ARK-BBBB-BBBB", 7_000) }
+        runCurrent()
+        wire.serverSendsRaw("""{"type":"reach-reply","from":"ARK-BBBB-BBBB","payload":{"online":false,"limited":true}}""")
+        runCurrent()
+        assertTrue(result.isCompleted)
+        wire.serverSendsRaw("""{"type":"reach-reply","from":"ARK-BBBB-BBBB","payload":{"online":true}}""")
+        assertEquals(ReachResult.LIMITED, result.await())
+        client.stop()
+    }
+
+    @Test
+    fun `an unregistered peer ends reach without waiting for a watcher`() = runTest {
+        val wire = FakeConnector()
+        val client = client(wire, backgroundScope)
+        client.start()
+        wire.opens()
+        val result = async { client.reach("ARK-BBBB-BBBB", 7_000) }
+        runCurrent()
+        wire.serverSendsRaw("""{"type":"reach-reply","from":"ARK-BBBB-BBBB","payload":{"online":false}}""")
+        runCurrent()
+        assertTrue(result.isCompleted)
+        assertEquals(ReachResult.OFFLINE, result.await())
+        client.stop()
+    }
+
+    @Test
+    fun `explicit waking false cannot keep an offline reply pending`() = runTest {
+        val wire = FakeConnector()
+        val client = client(wire, backgroundScope)
+        client.start()
+        wire.opens()
+        val result = async { client.reach("ARK-BBBB-BBBB", 7_000) }
+        runCurrent()
+        wire.serverSendsRaw("""{"type":"reach-reply","from":"ARK-BBBB-BBBB","payload":{"online":false,"waking":false}}""")
+        runCurrent()
+        assertTrue(result.isCompleted)
+        assertEquals(ReachResult.OFFLINE, result.await())
         client.stop()
     }
 
@@ -190,9 +236,13 @@ class SignalingClientTest {
                 },
             ),
         )
-        advanceTimeBy(4_100)
+        advanceTimeBy(3_999)
         runCurrent()
-        assertFalse(result.await())
+        assertFalse(result.isCompleted)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(result.isCompleted)
+        assertEquals(ReachResult.TIMEOUT, result.await())
         client.stop()
     }
 
@@ -222,7 +272,7 @@ class SignalingClientTest {
                 payload = buildJsonObject { put("online", true) },
             ),
         )
-        assertTrue(result.await())
+        assertEquals(ReachResult.ONLINE, result.await())
         client.stop()
     }
 

@@ -152,18 +152,6 @@ class CallNotifications internal constructor(
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        // ARK internet calls ring from a background process, where launching
-        // the call screen directly is blocked — their notification carries a
-        // full-screen intent instead, and that fires only from a HIGH channel.
-        val incomingArk = NotificationChannel(
-            CHANNEL_INCOMING_ARK,
-            context.getString(R.string.notification_channel_incoming_ark),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            setSound(ringtone, audioAttributes)
-            enableVibration(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-        }
         // Keep the voice-only channels for announced calls during a conversation.
         val incomingSilent = NotificationChannel(
             CHANNEL_INCOMING_SILENT,
@@ -192,22 +180,21 @@ class CallNotifications internal constructor(
                 displayChannel(CHANNEL_DISPLAY_ARK, R.string.notification_channel_ark_call_controls,
                     NotificationManager.IMPORTANCE_HIGH),
             )
-            if (notificationManager.getNotificationChannel(CHANNEL_INCOMING_ARK) == null) {
-                notificationManager.createNotificationChannel(incomingArk)
-            }
-            if (notificationManager.getNotificationChannel(CHANNEL_INCOMING_ARK_SILENT) == null) {
-                notificationManager.createNotificationChannel(
-                    NotificationChannel(
-                        CHANNEL_INCOMING_ARK_SILENT,
-                        context.getString(R.string.notification_channel_incoming_ark_silent),
-                        NotificationManager.IMPORTANCE_HIGH,
-                    ).apply {
-                        setSound(null, null)
+            // Re-submit the user's channel with its localized name. Only a new
+            // channel gets our HIGH importance (for full-screen calls) and defaults.
+            fun arkRingChannel(id: String, nameRes: Int, withTone: Boolean) {
+                val label = context.getString(nameRes)
+                val existing = notificationManager.getNotificationChannel(id)
+                val channel = existing?.apply { this.name = label }
+                    ?: NotificationChannel(id, label, NotificationManager.IMPORTANCE_HIGH).apply {
+                        if (withTone) setSound(ringtone, audioAttributes) else setSound(null, null)
                         enableVibration(true)
                         lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                    },
-                )
+                    }
+                notificationManager.createNotificationChannel(channel)
             }
+            arkRingChannel(CHANNEL_INCOMING_ARK, R.string.notification_channel_incoming_ark, withTone = true)
+            arkRingChannel(CHANNEL_INCOMING_ARK_SILENT, R.string.notification_channel_incoming_ark_silent, withTone = false)
         } else {
             notificationManager.deleteNotificationChannel(CHANNEL_DISPLAY_ARK)
             notificationManager.deleteNotificationChannel(CHANNEL_INCOMING_ARK)

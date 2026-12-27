@@ -52,6 +52,20 @@ class DiagnosticLogTest {
         }
     }
 
+    @Test fun reachReplyRecordsTheBudgetFlagWithoutCopyingOtherFields() {
+        val frame = SignalingMessage(type = "reach-reply", payload = buildJsonObject {
+            put("online", false)
+            put("limited", true)
+            put("unknown", "PRIVATE")
+        })
+        val line = Entry(E.reach_reply).apply { frame(frame) }.line(1, 123, 14, 23, 8)
+        val row = Json.parseToJsonElement(line).jsonObject
+        assertTrue(row.getValue("limited").jsonPrimitive.boolean)
+        assertFalse(row.getValue("online").jsonPrimitive.boolean)
+        assertFalse(row.containsKey("waking"))
+        assertFalse(line.contains("PRIVATE"))
+    }
+
     @Test fun sensitiveFieldsNeverReachEitherSink() {
         val secret = "PRIVATE-NAME and message +358401234567, v=0 candidate:192.0.2.1 token=TOKEN"
         val entry = Entry(E.socket_receive).apply {
