@@ -23,6 +23,8 @@ import org.jarsi.arkphone.voip.ArkAccountClient
 import org.jarsi.arkphone.voip.ArkHttp
 import org.jarsi.arkphone.voip.ArkKeyPairSource
 import org.jarsi.arkphone.voip.ArkLinkCache
+import org.jarsi.arkphone.voip.ArkContactNames
+import org.jarsi.arkphone.looks.CallLookRepository
 import org.jarsi.arkphone.voip.EngineSignaling
 import org.jarsi.arkphone.voip.OkHttpArkHttp
 import org.jarsi.arkphone.voip.OkHttpWebSocketConnector
@@ -174,6 +176,8 @@ object VoipModule {
         telecom: VoipTelecom,
         ui: VoipCallUi,
         linkCache: ArkLinkCache,
+        names: ArkContactNames,
+        looks: CallLookRepository,
         settingsCache: SettingsCache,
         callLog: ArkCallLog,
         missedCallNotifier: MissedCallNotifier,
@@ -187,8 +191,9 @@ object VoipModule {
         sessionFactory = sessionFactory,
         telecom = telecom,
         ui = ui,
-        nicknameForCode = { code -> linkCache.current.values.firstOrNull { it.code == code }?.nickname },
-        numberForCode = { code -> linkCache.current.values.firstOrNull { it.code == code }?.number },
+        linksForCode = { code -> linkCache.current.values.filter { it.code == code } },
+        cachedName = names::get,
+        contactName = { looks.identify(it)?.contact?.name },
         callLog = callLog,
         missedCalls = { record ->
             missedCallNotifier.onMissedCallsChanged(

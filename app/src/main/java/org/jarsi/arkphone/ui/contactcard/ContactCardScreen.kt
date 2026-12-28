@@ -66,6 +66,8 @@ import org.jarsi.arkphone.ui.components.clickableListItem
 import org.jarsi.arkphone.ui.components.rememberHaptics
 import org.jarsi.arkphone.ui.components.transparentListItemColors
 import org.jarsi.arkphone.ui.theme.callIconTint
+import org.jarsi.arkphone.looks.usableNumber
+import androidx.compose.material.icons.outlined.Palette
 
 @Composable
 fun ContactCardScreen(
@@ -82,6 +84,12 @@ fun ContactCardScreen(
     onEdit: (ContactDetails) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val details = uiState.details
+    if (editing && details != null) {
+        LookEditor(details, uiState.arkLink?.number ?: uiState.otherArkNumber) { editing = false }
+        return
+    }
     var showArkDialog by rememberSaveable { mutableStateOf(false) }
     ContactCardContent(
         uiState = uiState,
@@ -98,6 +106,7 @@ fun ContactCardScreen(
         onToggleBlocked = viewModel::onToggleBlocked,
         onArkLink = { showArkDialog = true },
         onArkUnlink = viewModel::onArkUnlink,
+        onCustomise = { editing = true },
     )
     if (showArkDialog) {
         ArkLinkDialog(
@@ -132,6 +141,7 @@ fun ContactCardContent(
     onToggleBlocked: () -> Unit = {},
     onArkLink: () -> Unit = {},
     onArkUnlink: () -> Unit = {},
+    onCustomise: () -> Unit = {},
 ) {
     val haptics = rememberHaptics()
     Scaffold(
@@ -206,6 +216,7 @@ fun ContactCardContent(
                 onToggleBlocked = onToggleBlocked,
                 onArkLink = onArkLink,
                 onArkUnlink = onArkUnlink,
+                onCustomise = onCustomise,
             )
         }
     }
@@ -231,6 +242,7 @@ private fun ContactCardDetails(
     onToggleBlocked: () -> Unit,
     onArkLink: () -> Unit,
     onArkUnlink: () -> Unit,
+    onCustomise: () -> Unit,
 ) {
     val haptics = rememberHaptics()
     val firstNumber = details.phones.firstOrNull()?.value
@@ -354,6 +366,14 @@ private fun ContactCardDetails(
         }
         ConnectedApps(details.appActions, onOpenAppAction)
         SectionCard(true) {
+            if (details.phones.any { usableNumber(it.value) }) {
+                ListItem(
+                    modifier = Modifier.clickableListItem(onCustomise),
+                    colors = transparentListItemColors(),
+                    headlineContent = { Text(stringResource(R.string.look_customise)) },
+                    leadingContent = { Icon(Icons.Outlined.Palette, contentDescription = null) },
+                )
+            }
             details.lookupKey?.let {
                 ListItem(
                     modifier = Modifier.clickableListItem(onShare),

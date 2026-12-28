@@ -420,4 +420,23 @@
     <string name="clipboard_no_number">Nenhum número de telefone na área de transferência</string>
     <string name="notification_channel_call_controls">Controlos de chamada</string>
     <string name="notification_channel_ark_call_controls">Controlos de chamada ARK</string>
+    <string name="look_customise">Personalizar ecrã de chamada</string>
+    <string name="look_pick">Escolher imagem</string>
+    <string name="look_remove">Remover imagem</string>
+    <string name="look_default">Predefinição</string>
+    <string name="look_preview">Pré-visualização</string>
+    <string name="look_leave">Sair sem guardar</string>
+    <string name="look_invalid_picture">Escolha uma imagem mais pequena ou outra imagem.</string>
+    <string name="look_error">Não foi possível carregar ou guardar o ecrã de chamada. Tente novamente.</string>
+    <string name="look_meri">Mar</string>
+    <string name="look_metsa">Floresta</string>
+    <string name="look_liuske">Ardósia</string>
+    <string name="look_luumu">Ameixa</string>
+    <string name="look_taivas">Céu</string>
+    <string name="look_minttu">Menta</string>
+    <string name="look_hiekka">Areia</string>
+    <string name="look_laventeli">Lavanda</string>
+    <string name="look_colour">Cor</string>
+    <string name="look_save">Guardar</string>
+    <string name="look_discard">Descartar as alterações não guardadas?</string>
 </resources>

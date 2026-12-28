@@ -48,6 +48,19 @@ class ContactCardArkLinkTest {
 
     private fun runCurrent() = mainDispatcherRule.dispatcher.scheduler.runCurrent()
 
+    @Test fun previewFindsALinkOnAnotherNumberWithoutChangingTheCardLinkAction() = runTest {
+        givenContact()
+        val details = contacts.detailsById.getValue(1L)
+        val second = "0401234567"
+        contacts.detailsById[1L] = details.copy(phones = details.phones + LabeledField(second, null))
+        links.link(second, "ARK-7K3M-Q2FP", "Jarsi", "pk-test", 42L)
+        val model = viewModel()
+        model.load(1)
+        runCurrent()
+        assertNull(model.uiState.value.arkLink)
+        assertEquals(second, model.uiState.value.otherArkNumber)
+    }
+
     @Test
     fun `a build without the engine hides the ark row`() = runTest {
         givenContact()

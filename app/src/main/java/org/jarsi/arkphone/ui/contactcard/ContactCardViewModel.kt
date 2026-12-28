@@ -34,6 +34,7 @@ data class ContactCardUiState(
     /** False in builds without the VoIP engine: the ARK rows never appear. */
     val arkAvailable: Boolean = false,
     val arkLink: ArkLink? = null,
+    val otherArkNumber: String? = null,
     /** An account fetched for the code the user typed, awaiting confirmation. */
     val arkPending: ArkAccount? = null,
     val arkLookingUp: Boolean = false,
@@ -56,13 +57,15 @@ class ContactCardViewModel @Inject constructor(
         viewModelScope.launch {
             val details = contactsRepository.contactDetails(contactId)
             val firstNumber = details?.phones?.firstOrNull()?.value
+            val links = if (firstNumber == null) emptyMap() else arkLinkRepository.links.first().associateBy { it.numberKey }
             _uiState.value = ContactCardUiState(
                 loading = false,
                 details = details,
                 blocked = firstNumber != null && blockedNumbersRepository.isBlocked(firstNumber),
                 canBlock = firstNumber != null && blockedNumbersRepository.canBlock(),
                 arkAvailable = accountGateway.isPresent && firstNumber != null,
-                arkLink = firstNumber?.let { linkFor(it) },
+                arkLink = firstNumber?.let { links[arkLinkKey(it)] },
+                otherArkNumber = details?.phones?.drop(1)?.firstNotNullOfOrNull { links[arkLinkKey(it.value)]?.number },
             )
         }
     }

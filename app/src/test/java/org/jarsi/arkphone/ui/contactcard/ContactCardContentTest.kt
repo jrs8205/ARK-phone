@@ -24,6 +24,27 @@ class ContactCardContentTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    @Test @Config(qualifiers = "w320dp-h568dp")
+    fun customisationWorksWithoutALinkAndRequiresAUsableNumber() {
+        val details = androidx.compose.runtime.mutableStateOf(details())
+        var opens = 0
+        composeRule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f)
+            ) {
+                ContactCardContent(ContactCardUiState(false, details.value), {}, onCustomise = { opens++ })
+            }
+        }
+        val row = composeRule.onNodeWithText("Customise call screen")
+        row.performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, opens)
+        details.value = details.value.copy(phones = listOf(LabeledField("*123#", null)))
+        row.assertDoesNotExist()
+        details.value = details.value.copy(phones = emptyList())
+        row.assertDoesNotExist()
+    }
+
     private fun details(starred: Boolean = false) = ContactDetails(
         id = 1,
         displayName = "Matti Meikäläinen",

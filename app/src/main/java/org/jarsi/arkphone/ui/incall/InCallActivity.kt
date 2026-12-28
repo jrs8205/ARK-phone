@@ -12,6 +12,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,6 +95,11 @@ class InCallActivity : ComponentActivity() {
             ArkPhoneTheme {
                 val viewModel: InCallViewModel = hiltViewModel()
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val darkIcons = darkBars(callScheme(MaterialTheme.colorScheme, uiState.look?.color, uiState.look?.bitmap != null))
+                LaunchedEffect(darkIcons) {
+                    val style = if (darkIcons) SystemBarStyle.light(0, 0) else SystemBarStyle.dark(0)
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                }
                 val call = uiState.call
                 var errorDismissed by rememberSaveable(call?.id) { mutableStateOf(false) }
                 val disconnectError = call?.disconnectError

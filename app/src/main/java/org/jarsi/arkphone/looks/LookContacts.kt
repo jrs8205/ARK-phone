@@ -21,6 +21,7 @@ data class LookContact(
     val rawIds: List<Long>,
     val numbers: List<String>,
     val name: String,
+    val photoUri: String? = null,
 )
 
 @Serializable
@@ -48,7 +49,7 @@ private fun number(raw: String, region: String): String? =
 internal class LookBook(
     rows: List<LookContact>,
     private val region: String,
-    private val lookup: Set<Long> = emptySet(),
+    private val lookup: (String) -> Set<Long> = { emptySet() },
     private val resolveKey: (LookIdentity) -> Long? = { null },
 ) {
     val contacts = rows.associate { row ->
@@ -62,7 +63,18 @@ internal class LookBook(
     fun byNumber(raw: String): LookContact? {
         val key = number(raw, region) ?: return null
         val only = owners[key]?.singleOrNull() ?: return null
-        return contacts[only]?.takeIf { lookup.all { it == only } }
+        return contacts[only]?.takeIf { lookup(raw).all { it == only } }
+    }
+
+    /** Unlike a portable backup match, every linked number must be accounted for. */
+    fun byNumbers(numbers: Collection<String>): LookContact? {
+        var owner: LookContact? = null
+        for (number in numbers) {
+            val who = byNumber(number) ?: return null
+            if (owner != null && owner.id != who.id) return null
+            owner = who
+        }
+        return owner
     }
 
     fun match(numbers: List<String>): LookContact? {
@@ -100,13 +112,25 @@ internal class AndroidLookContacts(
         cursor.use { while (it.moveToNext()) each(it) }
     }
 
+    private fun lookup(caller: String) = buildSet {
+        val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(caller))
+        query(uri, PhoneLookup.CONTACT_ID) { add(it.getLong(0)) }
+    }
+
+    /** One book for all linked numbers, with the same provider veto as a live call. */
+    fun names(groups: Collection<Set<String>>): Map<Set<String>, String> {
+        val book = read(null) ?: return emptyMap()
+        return buildMap {
+            for (numbers in groups) {
+                val who = book.byNumbers(numbers) ?: continue
+                if (who.name.isNotBlank()) put(numbers, who.name)
+            }
+        }
+    }
+
     fun read(caller: String?): LookBook? {
         if (!permission.has(Manifest.permission.READ_CONTACTS)) return null
-        val lookup = mutableSetOf<Long>()
-        if (caller != null) {
-            val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(caller))
-            query(uri, PhoneLookup.CONTACT_ID) { lookup += it.getLong(0) }
-        }
+        val callerRows = caller?.let(::lookup).orEmpty()
         // PhoneLookup can omit national spellings when its region differs from the SIM.
         val phones = mutableMapOf<Long, MutableList<String>>()
         query(Phone.CONTENT_URI, Phone.CONTACT_ID, Phone.NUMBER) {
@@ -117,19 +141,19 @@ internal class AndroidLookContacts(
             if (it.getInt(2) == 0) raws.getOrPut(it.getLong(0)) { mutableListOf() }.add(it.getLong(1))
         }
         val contacts = mutableListOf<LookContact>()
-        query(Contacts.CONTENT_URI, Contacts._ID, Contacts.LOOKUP_KEY, Contacts.DISPLAY_NAME_PRIMARY) {
+        query(Contacts.CONTENT_URI, Contacts._ID, Contacts.LOOKUP_KEY, Contacts.DISPLAY_NAME_PRIMARY, Contacts.PHOTO_URI) {
             val id = it.getLong(0)
             val key = it.getString(1)
             if (key.isNullOrBlank()) throw IOException("Missing lookup key")
             contacts += LookContact(id, key, raws[id].orEmpty().sorted(),
-                phones[id].orEmpty(), it.getString(2).orEmpty())
+                phones[id].orEmpty(), it.getString(2).orEmpty(), it.getString(3))
         }
         val present = contacts.map { it.id }.toSet()
         if (!present.containsAll(phones.keys) || !present.containsAll(raws.keys)) {
             throw IOException("Contacts changed during lookup")
         }
         if (!permission.has(Manifest.permission.READ_CONTACTS)) return null
-        return LookBook(contacts, region.countryIso(), lookup) { old ->
+        return LookBook(contacts, region.countryIso(), { if (it == caller) callerRows else lookup(it) }) { old ->
             val uri = Contacts.getLookupUri(old.contactId, old.key) ?: throw IOException("Invalid lookup")
             var resolved: Long? = null
             query(uri, Contacts._ID) { resolved = it.getLong(0) }

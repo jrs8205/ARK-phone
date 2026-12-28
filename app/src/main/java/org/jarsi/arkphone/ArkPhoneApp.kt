@@ -6,6 +6,9 @@ import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import org.jarsi.arkphone.telecom.CallController
 import org.jarsi.arkphone.backup.BackupRecoveryStartup
 import org.jarsi.arkphone.data.BlockedNumbersMigration
 import org.jarsi.arkphone.data.SettingsCache
@@ -33,6 +36,7 @@ class ArkPhoneApp : Application() {
 
     @Inject lateinit var backupRecovery: BackupRecoveryStartup
     @Inject lateinit var callLooks: CallLookRepository
+    @Inject lateinit var calls: CallController
 
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
@@ -66,6 +70,9 @@ class ArkPhoneApp : Application() {
         }
         voipStartup.ifPresent(VoipStartup::onAppStart)
         appScope.launch {
+            // Leave cold ring delivery alone, including calls still being admitted.
+            delay(60_000)
+            calls.calls.first { it.isEmpty() }
             try {
                 callLooks.cleanUp()
             } catch (_: java.io.IOException) {

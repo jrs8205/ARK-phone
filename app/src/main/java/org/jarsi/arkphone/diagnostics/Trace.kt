@@ -75,7 +75,7 @@ internal enum class E {
     audio_speaker, audio_state,
     call_admit, call_answer, call_answer_silence, call_bind, call_drop_blocked, call_drop_busy,
     call_drop_changed, call_drop_disabled, call_drop_mic, call_drop_restore, call_drop_unlinked, call_finish,
-    call_incoming, call_incoming_refused, call_links, call_no_mic, call_outgoing, call_refused, call_restore,
+    call_contact, call_incoming, call_incoming_refused, call_links, call_look, call_no_mic, call_outgoing, call_refused, call_restore,
     call_ringing, call_show_incoming, call_show_ongoing, call_state, call_telecom_failed, call_wait_links,
     carrier_added, carrier_details, carrier_removed, carrier_ring, carrier_rules, carrier_screen,
     carrier_screen_result, carrier_state, carrier_teardown,

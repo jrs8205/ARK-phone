@@ -430,4 +430,23 @@
     <string name="clipboard_no_number">Brak numeru telefonu w schowku</string>
     <string name="notification_channel_call_controls">Sterowanie połączeniem</string>
     <string name="notification_channel_ark_call_controls">Sterowanie połączeniem ARK</string>
+    <string name="look_customise">Dostosuj ekran połączenia</string>
+    <string name="look_pick">Wybierz zdjęcie</string>
+    <string name="look_remove">Usuń zdjęcie</string>
+    <string name="look_default">Domyślny</string>
+    <string name="look_preview">Podgląd</string>
+    <string name="look_leave">Wyjdź bez zapisywania</string>
+    <string name="look_invalid_picture">Wybierz mniejsze lub inne zdjęcie.</string>
+    <string name="look_error">Nie udało się wczytać lub zapisać ekranu połączenia. Spróbuj ponownie.</string>
+    <string name="look_meri">Morze</string>
+    <string name="look_metsa">Las</string>
+    <string name="look_liuske">Łupek</string>
+    <string name="look_luumu">Śliwka</string>
+    <string name="look_taivas">Niebo</string>
+    <string name="look_minttu">Mięta</string>
+    <string name="look_hiekka">Piasek</string>
+    <string name="look_laventeli">Lawenda</string>
+    <string name="look_colour">Kolor</string>
+    <string name="look_save">Zapisz</string>
+    <string name="look_discard">Odrzucić niezapisane zmiany?</string>
 </resources>

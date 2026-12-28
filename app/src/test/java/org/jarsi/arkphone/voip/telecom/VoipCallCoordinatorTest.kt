@@ -89,6 +89,7 @@ class VoipCallCoordinatorTest {
     }
 
     private class FakeTelecom(var accepts: Boolean = true) : VoipTelecom {
+        var registeredName: String? = null
         val added = mutableListOf<String>()
         val removed = mutableListOf<String>()
         val answered = mutableListOf<String>()
@@ -112,6 +113,7 @@ class VoipCallCoordinatorTest {
         ): Boolean {
             if (!accepts) return false
             report = onRoutes
+            registeredName = handle.displayName
             added += handle.id
             lastAnswer = onSystemAnswer
             lastDisconnect = onSystemDisconnect
@@ -226,8 +228,9 @@ class VoipCallCoordinatorTest {
     private fun coordinator(
         scope: CoroutineScope,
         reach: suspend (String, Long) -> ReachResult,
-        nicknameFor: (String) -> String? = { "Jarsi" },
-        numberFor: (String) -> String? = { "+358 44 5552841" },
+        links: List<ArkLink> = listOf(link),
+        cachedName: (List<String>) -> String? = { null },
+        contactName: suspend (List<String>) -> String? = { null },
         blockCheck: suspend (String?) -> Boolean = { false },
         hasMic: () -> Boolean = { true },
         arkEnabled: suspend () -> Boolean = { true },
@@ -241,8 +244,9 @@ class VoipCallCoordinatorTest {
         },
         telecom = telecom,
         ui = ui,
-        nicknameForCode = nicknameFor,
-        numberForCode = numberFor,
+        linksForCode = { links },
+        cachedName = cachedName,
+        contactName = contactName,
         callLog = callLog,
         missedCalls = { missed += it },
         clock = Clock { 1_000L },
@@ -254,6 +258,139 @@ class VoipCallCoordinatorTest {
         refreshLinkCache = refreshLinks,
         carrierCallRinging = carrierFeed,
     )
+
+    private fun names(incoming: Boolean, owners: Int) = runTest {
+        val people = (1..owners).map {
+            org.jarsi.arkphone.looks.LookContact(it.toLong(), "k$it", listOf(it.toLong()), listOf("0445552841"), "Helper")
+        }
+        val book = org.jarsi.arkphone.looks.LookBook(people, "FI")
+        val expected = if (owners == 1) "Helper" else link.nickname
+        val coordinator = coordinator(backgroundScope, FakeReach(true),
+            cachedName = { book.byNumbers(it)?.name }, contactName = { book.byNumbers(it)?.name })
+        if (incoming) coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        else assertTrue(coordinator.startCall(link) {})
+        runCurrent()
+        assertEquals(expected, telecom.registeredName)
+        assertEquals(expected, ui.lastHandle!!.displayName)
+        session.moveTo(VoipCallState.Ended(if (incoming) "local-reject" else "local-hangup"))
+        runCurrent()
+        assertEquals(expected, callLog.records.single().displayName)
+    }
+
+    @Test fun incomingNamedContact() = names(true, 1)
+    @Test fun outgoingNamedContact() = names(false, 1)
+    @Test fun incomingNoContact() = names(true, 0)
+    @Test fun outgoingNoContact() = names(false, 0)
+    @Test fun incomingSharedNumber() = names(true, 2)
+    @Test fun outgoingSharedNumber() = names(false, 2)
+
+    @Test fun aColdOutgoingLookupUpdatesTheOngoingCallAndThePlatformLogRow() = runTest {
+        val name = CompletableDeferred<String>()
+        val coordinator = coordinator(backgroundScope, FakeReach(true), contactName = { name.await() })
+        coordinator.startCall(link) {}
+        runCurrent()
+        session.moveTo(VoipCallState.InCall)
+        runCurrent()
+        name.complete("Helper")
+        runCurrent()
+        assertEquals("Helper", ui.lastHandle!!.displayName)
+        session.moveTo(VoipCallState.Ended("peer-hangup"))
+        runCurrent()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        SystemArkCallLog(context).record(callLog.records.single())
+        val row = org.robolectric.Shadows.shadowOf(context.contentResolver).insertStatements.last()
+        assertEquals(android.provider.CallLog.Calls.CONTENT_URI, row.uri)
+        assertEquals("Helper", row.contentValues.getAsString(android.provider.CallLog.Calls.CACHED_NAME))
+    }
+
+    @Test fun aSlowNameDoesNotDelayRingAndAnEarlyRejectStillWritesTheResolvedName() = runTest {
+        val result = CompletableDeferred<String>()
+        val coordinator = coordinator(backgroundScope, FakeReach(true), contactName = { result.await() })
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        assertTrue("showIncoming" in ui.events)
+        assertEquals(link.nickname, ui.lastHandle!!.displayName)
+        session.moveTo(VoipCallState.Ended("local-reject"))
+        runCurrent()
+        assertTrue("removed" in ui.events)
+        val before = ui.events.toList()
+        result.complete("Helper")
+        runCurrent()
+        assertEquals(before, ui.events)
+        assertEquals("Helper", callLog.records.single().displayName)
+    }
+
+    @Test fun lateNameRefreshesLiveCallWithoutAnotherServiceStart() = runTest {
+        val result = CompletableDeferred<String>()
+        val coordinator = coordinator(backgroundScope, FakeReach(true), contactName = { result.await() })
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        val changes = ui.events.count { it == "changed" }
+        result.complete("Helper")
+        runCurrent()
+        assertEquals("Helper", ui.lastHandle!!.displayName)
+        assertEquals(changes + 1, ui.events.count { it == "changed" })
+        assertEquals(1, ui.events.count { it == "showIncoming" })
+    }
+
+    private val otherLink = link.copy(numberKey = "2", number = "0401112222", nickname = "Someone else")
+
+    @Test fun blockingHiddenNumbersDoesNotBlockALinkedCodeOrLoseTheMissedCaller() = runTest {
+        val checked = mutableListOf<String?>()
+        val coordinator = coordinator(backgroundScope, FakeReach(true),
+            links = listOf(link, otherLink), blockCheck = { checked.add(it); it == null })
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        assertEquals(listOf(link.number), checked)
+        assertTrue("showIncoming" in ui.events)
+        assertEquals(link.number, ui.lastHandle!!.number)
+        assertEquals(link.nickname, ui.lastHandle!!.displayName)
+        assertFalse(ui.lastHandle!!.canIdentify)
+        session.moveTo(VoipCallState.Ended("no-answer"))
+        runCurrent()
+        advanceTimeBy(CARRIER_FALLBACK_GRACE_MS + 1)
+        assertEquals(link.number, callLog.records.single().number)
+        assertEquals(link.number, missed.single().number)
+    }
+
+    private fun duplicateCode(incoming: Boolean, same: Boolean) = runTest {
+        val first = org.jarsi.arkphone.looks.LookContact(1, "a", listOf(1), listOf("0445552841"), "Helper")
+        val second = first.copy(id = 2, key = "b", rawIds = listOf(2L), numbers = listOf(otherLink.number))
+        val people = if (same) listOf(first.copy(numbers = first.numbers + second.numbers)) else listOf(first, second)
+        val book = org.jarsi.arkphone.looks.LookBook(people, "FI")
+        val coordinator = coordinator(backgroundScope, FakeReach(true),
+            links = listOf(link, otherLink), contactName = { book.byNumbers(it)?.name })
+        if (incoming) coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        else assertTrue(coordinator.startCall(otherLink) {})
+        runCurrent()
+        val handle = ui.lastHandle!!
+        val chosen = if (incoming) link else otherLink
+        assertEquals(chosen.number, handle.number)
+        assertEquals(listOf(link.number, otherLink.number), handle.linkedNumbers)
+        assertEquals(if (same) "Helper" else chosen.nickname, handle.displayName)
+        assertEquals(same, handle.canIdentify)
+    }
+
+    @Test fun incomingBothLinksBelongToOneContact() = duplicateCode(true, true)
+    @Test fun outgoingBothLinksBelongToOneContact() = duplicateCode(false, true)
+    @Test fun incomingLinksBelongToDifferentContacts() = duplicateCode(true, false)
+    @Test fun outgoingLinksBelongToDifferentContacts() = duplicateCode(false, false)
+
+    @Test fun matchingNicknameStillEnablesTheLookAfterALateCommonContactMatch() = runTest {
+        val result = CompletableDeferred<String>()
+        val coordinator = coordinator(backgroundScope, FakeReach(true),
+            links = listOf(link, otherLink), contactName = { result.await() })
+        coordinator.onIncoming(IncomingArkCall(link.code, "sdp"))
+        runCurrent()
+        assertTrue("showIncoming" in ui.events)
+        assertFalse(ui.lastHandle!!.canIdentify)
+        val changes = ui.events.count { it == "changed" }
+        result.complete(link.nickname)
+        runCurrent()
+        assertTrue(ui.lastHandle!!.canIdentify)
+        assertEquals(changes + 1, ui.events.count { it == "changed" })
+        assertEquals(1, ui.events.count { it == "showIncoming" })
+    }
 
     @Test
     fun anOutgoingCallPlaysRingbackWhileThePeerRings() = runTest {
@@ -671,8 +808,7 @@ class VoipCallCoordinatorTest {
         val coordinator = coordinator(
             backgroundScope,
             FakeReach(reachable = true),
-            nicknameFor = { null },
-            numberFor = { null },
+            links = emptyList(),
         )
         coordinator.onIncoming(IncomingArkCall("ARK-EEEE-EEEE", "v=0"))
         runCurrent()
@@ -1228,8 +1364,7 @@ class VoipCallCoordinatorTest {
             sessionFactory = { _, _, _, _, _, _, _ -> FakeSession().also { sessions += it } },
             telecom = platform.registrar(backgroundScope),
             ui = ui,
-            nicknameForCode = { link.nickname },
-            numberForCode = { link.number },
+            linksForCode = { listOf(link) },
             callLog = callLog,
             missedCalls = {},
             clock = Clock { testScheduler.currentTime },

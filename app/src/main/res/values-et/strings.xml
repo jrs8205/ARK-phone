@@ -410,4 +410,23 @@
     <string name="clipboard_no_number">Lõikelaual pole telefoninumbrit</string>
     <string name="notification_channel_call_controls">Kõne juhtnupud</string>
     <string name="notification_channel_ark_call_controls">ARK-kõne juhtnupud</string>
+    <string name="look_customise">Kohanda kõnekuva</string>
+    <string name="look_pick">Vali pilt</string>
+    <string name="look_remove">Eemalda pilt</string>
+    <string name="look_default">Vaikekuva</string>
+    <string name="look_preview">Eelvaade</string>
+    <string name="look_leave">Välju salvestamata</string>
+    <string name="look_invalid_picture">Vali väiksem või mõni muu pilt.</string>
+    <string name="look_error">Kõnekuva laadimine või salvestamine nurjus. Proovi uuesti.</string>
+    <string name="look_meri">Meri</string>
+    <string name="look_metsa">Mets</string>
+    <string name="look_liuske">Kiltkivi</string>
+    <string name="look_luumu">Ploom</string>
+    <string name="look_taivas">Taevas</string>
+    <string name="look_minttu">Münt</string>
+    <string name="look_hiekka">Liiv</string>
+    <string name="look_laventeli">Lavendel</string>
+    <string name="look_colour">Värv</string>
+    <string name="look_save">Salvesta</string>
+    <string name="look_discard">Kas loobuda salvestamata muudatustest?</string>
 </resources>

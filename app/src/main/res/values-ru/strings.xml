@@ -430,4 +430,23 @@
     <string name="clipboard_no_number">В буфере обмена нет номера телефона</string>
     <string name="notification_channel_call_controls">Управление вызовом</string>
     <string name="notification_channel_ark_call_controls">Управление вызовом ARK</string>
+    <string name="look_customise">Настроить экран вызова</string>
+    <string name="look_pick">Выбрать изображение</string>
+    <string name="look_remove">Удалить изображение</string>
+    <string name="look_default">По умолчанию</string>
+    <string name="look_preview">Предпросмотр</string>
+    <string name="look_leave">Выйти без сохранения</string>
+    <string name="look_invalid_picture">Выберите изображение меньшего размера или другое изображение.</string>
+    <string name="look_error">Не удалось загрузить или сохранить экран вызова. Повторите попытку.</string>
+    <string name="look_meri">Море</string>
+    <string name="look_metsa">Лес</string>
+    <string name="look_liuske">Сланец</string>
+    <string name="look_luumu">Слива</string>
+    <string name="look_taivas">Небо</string>
+    <string name="look_minttu">Мята</string>
+    <string name="look_hiekka">Песок</string>
+    <string name="look_laventeli">Лаванда</string>
+    <string name="look_colour">Цвет</string>
+    <string name="look_save">Сохранить</string>
+    <string name="look_discard">Отменить несохранённые изменения?</string>
 </resources>

@@ -52,6 +52,11 @@ class CallControllerVoipCallUi @Inject constructor(
         callController.onCallRemoved(id)
     }
 
+    override fun nameChanged(handle: VoipCallHandle) {
+        callController.onCallChanged()
+        callController.calls.value.firstOrNull { it.id == handle.id }?.let(callNotifications::updateArkName)
+    }
+
     internal fun showIncoming(handle: VoipCallHandle, post: ((Notification) -> Unit)? = null) {
         if (DIAG) record(E.call_show_incoming) {
             localId(handle.id)
@@ -148,6 +153,7 @@ class CallControllerVoipCallUi @Inject constructor(
                 if (microphone) {
                     val info = callController.calls.value.first { it.id == id && it.viaArkCall }
                     promote(true, callNotifications.buildOngoingCall(info.copy(status = CallStatus.DIALING)))
+                    callNotifications.ongoingPromoted(id)
                 } else {
                     showIncoming(handle) { promote(false, it) }
                 }

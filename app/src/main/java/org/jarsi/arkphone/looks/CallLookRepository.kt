@@ -33,6 +33,8 @@ import org.jarsi.arkphone.util.DialingRegion
 import org.jarsi.arkphone.util.PermissionChecker
 
 data class CallLook(val id: String, val color: String?, val picture: LookPicture?)
+data class LoadedLook(val color: String?, val bitmap: android.graphics.Bitmap?)
+class CallerMatch(val contact: LookContact, val loadLook: suspend () -> LoadedLook?)
 data class LookCounts(val matched: Int, val leftOut: Int)
 
 @Serializable
@@ -82,7 +84,7 @@ class CallLookRepository internal constructor(
         null
     }
 
-    private suspend fun read(forEdit: Boolean = false): List<Entry> {
+    private suspend inline fun read(onDamaged: (IOException) -> List<Entry> = { throw it }): List<Entry> {
         val key = data.data.first()[indexKey] ?: return emptyList()
         if (!safeToken.matches(key)) return emptyList()
         val file = File(dir, "$key.json")
@@ -90,9 +92,8 @@ class CallLookRepository internal constructor(
         return try {
             readIndex(file)
         } catch (e: IOException) {
-            // Only an explicit edit may replace an unreadable index. Keep it until commit.
-            if (!forEdit) throw e
-            emptyList()
+            // Never mask a DataStore failure or let cleanup collect a damaged generation.
+            onDamaged(e)
         }
     }
 
@@ -164,10 +165,26 @@ class CallLookRepository internal constructor(
         }
     }
 
-    /** Also available to the ARK name lookup, even when no looks have been saved. */
-    suspend fun contactForNumber(number: String?): LookContact? = withContext(io) {
-        if (!usableNumber(number)) null else optional { contacts(number)?.byNumber(number!!) }
+    /** The screen can publish the contact before reading any files. Reuse this
+     * snapshot for the look so no second lookup can pick a different person. */
+    suspend fun identify(numbers: List<String>): CallerMatch? = withContext(io) {
+        if (numbers.isEmpty() || !numbers.all(::usableNumber)) return@withContext null
+        optional {
+            val book = contacts(numbers.first()) ?: return@optional null
+            val who = book.byNumbers(numbers) ?: return@optional null
+            CallerMatch(who) {
+                withContext(io) {
+                    optional {
+                        find(read(), book, who.id)?.let { LoadedLook(it.color, it.picture?.bitmap()) }
+                    }
+                }
+            }
+        }
     }
+
+    suspend fun identify(number: String): CallerMatch? = identify(listOf(number))
+
+    suspend fun contactForNumber(number: String?): LookContact? = number?.let { identify(it)?.contact }
 
     suspend fun forNumber(number: String?): CallLook? = withContext(io) {
         if (!usableNumber(number)) return@withContext null
@@ -215,7 +232,7 @@ class CallLookRepository internal constructor(
                 if (color != null && color !in lookColors) return@withLock false
                 val book = optional { contacts(null) } ?: return@withLock false
                 val who = book.contacts[id] ?: return@withLock false
-                val entries = refresh(read(forEdit = true), book)
+                val entries = refresh(read { emptyList() }, book)
                 // A previously merged contact can split while retaining the same numeric id.
                 val identity = who.identity()
                 val old = entries.firstOrNull { it.who == identity }
@@ -242,8 +259,8 @@ class CallLookRepository internal constructor(
         }
     }
 
-    private suspend fun forExport(): List<Entry> {
-        val current = read()
+    private suspend fun forExport(): List<Entry>? {
+        val current = read { return null }
         if (current.isEmpty()) return current
         return optional { contacts(null)?.let { refresh(current, it) } } ?: current
     }
@@ -251,13 +268,14 @@ class CallLookRepository internal constructor(
     private fun Entry.portable() = BackupLook(who.numbers, color, changed)
 
     internal suspend fun exportRows() = withContext(io) {
-        mutex.withLock { forExport().map { it.portable() } }
+        mutex.withLock { forExport().orEmpty().map { it.portable() } }
     }
 
     internal suspend fun pack(snapshot: BackupSnapshot, codec: BackupCodec, password: String?,
                               iterations: Int, limit: Int): PackedBackup = withContext(io) {
         mutex.withLock {
             val rows = forExport()
+                ?: return@withLock codec.pack(snapshot.copy(callLooks = null), password, iterations, limit) { null }
             val pictures = rows.map { row -> row.picture?.let { File(dir, "$it.jpg") } }
             codec.pack(snapshot.copy(callLooks = rows.map { it.portable() }), password, iterations, limit,
                 pictureSize = { pictures[it]?.length() }) { i ->
@@ -272,7 +290,7 @@ class CallLookRepository internal constructor(
     private suspend fun plan(batch: List<BackupLook>, stage: Boolean): Plan {
         val total = batch.size
         val book = optional { contacts(null) } ?: return Plan(emptyList(), LookCounts(0, total))
-        val current = read()
+        val current = read { emptyList() }
         val retained = optional { refresh(current, book) } ?: return Plan(emptyList(), LookCounts(0, total))
         val next = retained.associateBy { it.id }.toMutableMap()
         val existing = retained.associateBy { it.who }

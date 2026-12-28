@@ -23,12 +23,20 @@ interface VoipCallActions {
 class VoipCallHandle(
     override val id: String,
     override val number: String?,
-    override val displayName: String?,
+    displayName: String?,
     private val direction: VoipCallDirection,
     private val actions: VoipCallActions,
     private val clock: Clock,
     private val disconnectErrorFor: (reason: String) -> DisconnectError? = { null },
+    canIdentify: Boolean = true,
+    override val linkedNumbers: List<String> = emptyList(),
 ) : CallHandle {
+
+    override var canIdentify: Boolean = canIdentify
+        internal set
+
+    override var displayName: String? = displayName
+        internal set
 
     var state: VoipCallState = VoipCallState.Idle
         private set

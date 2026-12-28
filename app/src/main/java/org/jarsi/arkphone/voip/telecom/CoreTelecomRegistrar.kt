@@ -94,20 +94,7 @@ class CoreTelecomRegistrar internal constructor(
             register()
             registered = true
         }
-        val attributes = CallAttributesCompat(
-            displayName = handle.displayName ?: handle.number.orEmpty(),
-            address = Uri.fromParts("tel", handle.number.orEmpty(), null),
-            direction = if (handle.telecomState == android.telecom.Call.STATE_RINGING) {
-                CallAttributesCompat.DIRECTION_INCOMING
-            } else {
-                CallAttributesCompat.DIRECTION_OUTGOING
-            },
-            callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
-            // Phase 1 has no hold, so the capability must not be advertised:
-            // the system turned its setInactive requests (an arriving carrier
-            // call, a hold request) into a dropped internet call.
-            callCapabilities = 0,
-        )
+        val incoming = handle.telecomState == android.telecom.Call.STATE_RINGING
         val registration = Registration(handle.id)
         active = registration
         controlScope = null
@@ -131,6 +118,21 @@ class CoreTelecomRegistrar internal constructor(
                 if (active !== registration) return@launch
                 if (DIAG) record(E.telecom_register) { localId(handle.id) }
                 Log.i(TAG, "ARK addCall begins id=${handle.id}")
+                // Use the latest name if a previous release kept this registration waiting.
+                val attributes = CallAttributesCompat(
+                    displayName = handle.displayName ?: handle.number.orEmpty(),
+                    address = Uri.fromParts("tel", handle.number.orEmpty(), null),
+                    direction = if (incoming) {
+                        CallAttributesCompat.DIRECTION_INCOMING
+                    } else {
+                        CallAttributesCompat.DIRECTION_OUTGOING
+                    },
+                    callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
+                    // Phase 1 has no hold, so the capability must not be advertised:
+                    // the system turned its setInactive requests (an arriving carrier
+                    // call, a hold request) into a dropped internet call.
+                    callCapabilities = 0,
+                )
                 callsManager.addCall(
                     callAttributes = attributes,
                     onAnswer = {

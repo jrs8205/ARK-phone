@@ -463,6 +463,31 @@ class BackupStoreTest {
         listOf(BackupWhatsAppCall("Imported", "+358401234567", "INCOMING", 9L, 61, false, "com.whatsapp")),
     )
 
+    @Test
+    fun truncatedIndexIsOmittedFromExportAndCanBeReplacedByRestore() = runTest {
+        val data = InMemoryPreferencesDataStore()
+        val dir = File(journalDir, "call-looks")
+        val repo = CallLookRepository(dir, data, { 8L }, Dispatchers.IO) {
+            LookBook(listOf(LookContact(23, "local", listOf(90), listOf("0401000002"), "A")), "FI")
+        }
+        val backup = BackupStore(data, db, { 9L }, "1.31", { emptySet() },
+            RestoreJournal(journalDir), lock, Dispatchers.IO, repo)
+        assertTrue(repo.save(23, "meri", null))
+        val bad = dir.listFiles()!!.single()
+        bad.writeText("[{")
+        val codec = BackupCodec()
+        val exported = backup.export(codec, null, 100000, 1000000).snapshot
+        assertNull(codec.decode(codec.encode(exported, null), null).callLooks)
+        assertNull(backup.snapshot().callLooks)
+        val file = importedFile.copy(callLooks = listOf(BackupLook(listOf("+358401000002"), "minttu", 3)))
+        assertEquals(LookCounts(1, 0), backup.previewLooks(file))
+        assertTrue(bad.exists())
+        backup.restore(file)
+        assertFalse(bad.exists())
+        assertEquals("minttu", repo.forContact(23)!!.color)
+        assertEquals(importedFile.arkLinks, backup.snapshot().arkLinks)
+    }
+
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun lookSwitchIsAtomicWithPreferencesAndRecoveryAndOldFilesPreserveIt() = runTest {
         val faults = FaultyWrites()

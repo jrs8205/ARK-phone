@@ -40,9 +40,51 @@ class CallLookRepositoryTest {
     private fun open(resolveKey: (LookIdentity) -> Long? = { null }) =
         CallLookRepository(root, data, { ++now }, Dispatchers.IO) {
             if (failed) throw IOException()
-            if (denied) null else LookBook(rows, "FI", lookup, resolveKey)
+            if (denied) null else LookBook(rows, "FI", { lookup }, resolveKey)
         }
     private fun files(ext: String) = root.listFiles().orEmpty().filter { it.extension == ext }
+
+    @Test fun allLinkedNumbersMustResolveToTheSameOwnerForTheNameAndPicture() = runTest {
+        val repo = open()
+        val numbers = listOf("+358401000002", "0401000003")
+        rows = listOf(first.copy(numbers = first.numbers + other.numbers))
+        assertTrue(repo.save(1, "meri", draft()))
+        val match = repo.identify(numbers)!!
+        assertEquals(first.id, match.contact.id)
+        assertNotNull(match.loadLook()!!.bitmap)
+        rows = listOf(first, other.copy(name = first.name))
+        assertNull(repo.identify(numbers))
+        rows = listOf(first)
+        assertNull(repo.identify(numbers))
+        rows = listOf(first.copy(numbers = numbers), other)
+        assertNull(repo.identify(numbers))
+        denied = true
+        assertNull(repo.identify(numbers))
+    }
+
+    @Test fun onePhoneBookReadForNameAndLookEvenWithTenThousandNumbers() = runTest {
+        rows = (1..10_000).map { n ->
+            LookContact(n.toLong(), "k$n", listOf(n.toLong()), listOf("040" + n.toString().padStart(7, '0')), "N$n")
+        }
+        var reads = 0
+        val repo = CallLookRepository(root, data, { ++now }, Dispatchers.IO) {
+            reads++
+            LookBook(rows, "FI")
+        }
+        assertTrue(repo.save(9999, "meri", draft()))
+        val start = System.nanoTime()
+        val match = repo.identify("+358400009999")!!
+        val found = System.nanoTime()
+        assertEquals("N9999", match.contact.name)
+        assertNotNull(match.loadLook()!!.bitmap)
+        val end = System.nanoTime()
+        println("10k FI host ns: contact=${found - start} look=${end - found}")
+        assertEquals(2, reads)
+        files("jpg").single().delete()
+        assertEquals(LoadedLook("meri", null), match.loadLook())
+        rows = rows + first.copy(id = 10001, numbers = listOf("0400009999"))
+        assertNull(repo.identify("+358400009999"))
+    }
 
     @Test fun regionAmbiguityHiddenAndReassignedNumbers() = runTest {
         val repo = open()

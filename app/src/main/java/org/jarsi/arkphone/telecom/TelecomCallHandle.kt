@@ -14,6 +14,9 @@ class TelecomCallHandle(private val call: Call) : CallHandle {
     override val number: String?
         get() = call.details?.handle?.schemeSpecificPart
 
+    override val canIdentify: Boolean
+        get() = call.details?.handlePresentation == TelecomManager.PRESENTATION_ALLOWED
+
     override val emergencyCall: Boolean
         get() {
             val details = call.details ?: return true

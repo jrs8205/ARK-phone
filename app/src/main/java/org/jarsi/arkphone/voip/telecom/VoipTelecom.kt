@@ -51,6 +51,7 @@ interface VoipTelecom {
 interface VoipCallUi {
     fun added(handle: VoipCallHandle)
     fun changed()
+    fun nameChanged(handle: VoipCallHandle) = changed()
     fun removed(id: String)
     fun showOngoing(handle: VoipCallHandle)
 

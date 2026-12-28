@@ -2,6 +2,9 @@ package org.jarsi.arkphone.voip.telecom
 
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -76,8 +79,7 @@ class VoipCallCoordinator(
     private val sessionFactory: VoipMediaSessionFactory,
     private val telecom: VoipTelecom,
     private val ui: VoipCallUi,
-    private val nicknameForCode: (String) -> String?,
-    private val numberForCode: (String) -> String?,
+    private val linksForCode: (String) -> List<ArkLink>,
     private val callLog: ArkCallLog,
     private val missedCalls: (ArkCallRecord) -> Unit,
     private val clock: Clock,
@@ -94,6 +96,8 @@ class VoipCallCoordinator(
     private val refreshLinkCache: suspend () -> Unit = {},
     /** The number (null when hidden) of each carrier call as it rings here. */
     private val carrierCallRinging: Flow<String?> = emptyFlow(),
+    private val cachedName: (List<String>) -> String? = { null },
+    private val contactName: suspend (List<String>) -> String? = { null },
 ) : VoipCallGateway, ArkCallAdmission {
 
     private var active: ActiveCall? = null
@@ -137,6 +141,7 @@ class VoipCallCoordinator(
         val session: VoipMediaSession,
         val sessionScope: CoroutineScope,
         val onFallbackToCarrier: (() -> Unit)?,
+        var name: Deferred<String>? = null,
         var stateJob: Job? = null,
         var timeoutJob: Job? = null,
         var answered: Boolean = false,
@@ -252,6 +257,51 @@ class VoipCallCoordinator(
     /** Each call gets a child scope so a dead session cannot keep collecting. */
     private fun newSessionScope() = CoroutineScope(scope.coroutineContext + Job())
 
+    // Core-Telecom snapshots the name at addCall. Start the fresh read alongside
+    // admission, but never wait for the contacts provider on the ring path.
+    private class Name(val numbers: List<String>, var current: String) {
+        val resolved = CompletableDeferred<String>()
+        // A single link can use the screen's normal number lookup immediately.
+        // More than one must first have a confirmed common owner.
+        var canIdentify = numbers.size == 1
+    }
+
+    private fun resolveName(links: List<ArkLink>, fallback: String): Name {
+        val numbers = links.map { it.number }.distinct()
+        val name = Name(numbers, cachedName(numbers) ?: fallback)
+        if (numbers.isEmpty()) {
+            name.resolved.complete(fallback)
+            return name
+        }
+        val began = traceTime()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val found = try {
+                contactName(numbers)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (DIAG) record(E.call_contact) { flag(K.ark, true); since(began); flag(K.matched, found != null) }
+            name.current = found?.takeUnless { it.isBlank() } ?: fallback
+            if (found != null) name.canIdentify = true
+            name.resolved.complete(name.current)
+        }
+        return name
+    }
+
+    private fun followName(call: ActiveCall, name: Name) {
+        call.name = name.resolved
+        call.sessionScope.launch {
+            val actual = name.resolved.await()
+            if (active !== call) return@launch
+            if (actual == call.handle.displayName && name.canIdentify == call.handle.canIdentify) return@launch
+            call.handle.canIdentify = name.canIdentify
+            call.handle.displayName = actual
+            ui.nameChanged(call.handle)
+        }
+    }
+
     override fun canStartCall(): Boolean = hasMicPermission()
 
     override fun startCall(link: ArkLink, onFallbackToCarrier: () -> Unit): Boolean {
@@ -279,11 +329,15 @@ class VoipCallCoordinator(
             localId(id)
             ref(K.session, session)
         }
+        val links = linksForCode(link.code)
+        val name = resolveName(links.takeIf { group -> group.any { it.number == link.number } }.orEmpty(), link.nickname)
         val actions = SessionActions(session)
         val handle = VoipCallHandle(
             id = id,
             number = link.number,
-            displayName = link.nickname,
+            displayName = name.current,
+            canIdentify = name.canIdentify,
+            linkedNumbers = name.numbers,
             direction = VoipCallDirection.OUTGOING,
             actions = actions,
             clock = clock,
@@ -309,6 +363,7 @@ class VoipCallCoordinator(
         // a call nothing can ever remove.
         if (active !== call) return true
         ui.added(handle)
+        followName(call, name)
         attachAudio(call)
         ui.openCallScreen()
         observe(call)
@@ -409,9 +464,8 @@ class VoipCallCoordinator(
                 Log.i(TAG, "ARK onIncoming dropped: no mic permission")
                 return@launch call.handled()
             }
-            val number = numberForCode(call.fromCode)
-            val nickname = nicknameForCode(call.fromCode)
-            if (number == null && nickname == null) {
+            val links = linksForCode(call.fromCode)
+            if (links.isEmpty()) {
                 // Knowing the code is not an invitation: without a local link
                 // this account has no business ringing this phone.
                 if (DIAG) record(E.call_drop_unlinked) {
@@ -421,6 +475,10 @@ class VoipCallCoordinator(
                 Log.i(TAG, "ARK onIncoming dropped: no local link")
                 return@launch call.handled()
             }
+            // Routing, rules and callback records still use the original first link.
+            // The stricter common-owner test applies only to contact identity.
+            val number = links.first().number
+            val name = resolveName(links, links.first().nickname)
             // The same rules a carrier call answers to; an evaluator fault
             // must not silence a linked caller.
             val blocked = runCatching { blockCheck(number) }.getOrDefault(false)
@@ -448,12 +506,12 @@ class VoipCallCoordinator(
                 phone(number)
                 since(began)
             }
-            ring(call, number, nickname)
+            ring(call, number, name)
             call.handled()
         }
     }
 
-    private fun ring(call: IncomingArkCall, number: String?, nickname: String?) {
+    private fun ring(call: IncomingArkCall, number: String?, name: Name) {
         val id = java.util.UUID.randomUUID().toString()
         val sessionScope = newSessionScope()
         val session = sessionFactory.create(
@@ -473,7 +531,9 @@ class VoipCallCoordinator(
         val handle = VoipCallHandle(
             id = id,
             number = number,
-            displayName = nickname,
+            displayName = name.current,
+            canIdentify = name.canIdentify,
+            linkedNumbers = name.numbers,
             direction = VoipCallDirection.INCOMING,
             actions = actions,
             clock = clock,
@@ -506,6 +566,7 @@ class VoipCallCoordinator(
             return
         }
         ui.added(handle)
+        followName(activeCall, name)
         attachAudio(activeCall)
         observe(activeCall)
         armConnectTimeout(activeCall, VOIP_INCOMING_RING_TIMEOUT_MS)
@@ -783,9 +844,18 @@ class VoipCallCoordinator(
         if (call.direction == VoipCallDirection.INCOMING && neverConnected &&
             ended.reason != LOCAL_REJECT_REASON
         ) {
-            holdForCarrierFallback(record)
+            holdForCarrierFallback(record, call.name)
         } else {
-            write(record)
+            write(record, call.name)
+        }
+    }
+
+    private fun write(record: ArkCallRecord, name: Deferred<String>?) {
+        // A very quick reject can precede the lookup. Bound only the log write,
+        // never teardown, the carrier merge window, or admission of another call.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val resolved = withTimeoutOrNull(2_000) { name?.await() }
+            write(record.copy(displayName = resolved ?: record.displayName))
         }
     }
 
@@ -803,7 +873,7 @@ class VoipCallCoordinator(
      * window loses the row; accepted, since the dialer process stays up for
      * the carrier call that is coming.
      */
-    private fun holdForCarrierFallback(record: ArkCallRecord) {
+    private fun holdForCarrierFallback(record: ArkCallRecord, name: Deferred<String>?) {
         scope.launch {
             // A feed that completes (the default is empty) is no carrier call
             // either: first() would throw past the timeout and lose the row.
@@ -823,7 +893,7 @@ class VoipCallCoordinator(
             if (carrierCaller != null) {
                 Log.i(TAG, "ARK row dropped: carrier call from the same caller")
             } else {
-                write(record)
+                write(record, name)
             }
         }
     }

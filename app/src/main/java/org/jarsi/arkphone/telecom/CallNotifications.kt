@@ -303,7 +303,7 @@ class CallNotifications internal constructor(
     }
 
     private inner class RingWatcher(
-        val info: CallInfo,
+        var info: CallInfo,
         val channel: String,
         val quiet: Boolean,
         val system: Boolean,
@@ -312,6 +312,7 @@ class CallNotifications internal constructor(
         private var locked = screenLockedOrOff()
         private var visible = screenVisible
         private var retryAt = 0L
+        private var shownChannel = channel
         private val canBanner get() = !system && !quiet && !screenVisible && !screenLockedOrOff()
 
         fun initial(): Notification {
@@ -348,6 +349,7 @@ class CallNotifications internal constructor(
                 if (retryAt > SystemClock.uptimeMillis()) lockUpdates.postAtTime(recheck, retryAt)
             } else {
                 val low = if (system || quiet) channel else CHANNEL_DISPLAY
+                shownChannel = low
                 notify(buildIncomingCall(info, quiet = quiet, update = true, channel = low))
             }
         }
@@ -358,8 +360,28 @@ class CallNotifications internal constructor(
 
         private fun banner() {
             val high = if (info.viaArkCall) CHANNEL_DISPLAY_ARK else CHANNEL_DISPLAY_CARRIER
+            shownChannel = high
             notify(buildIncomingCall(info, channel = high))
         }
+
+        fun rename(name: String?) {
+            info = info.copy(displayName = name)
+            notify(buildIncomingCall(info, quiet = quiet, update = true, channel = shownChannel))
+        }
+    }
+
+    /** A service promotion posts directly. Remember its owner for subsequent
+     * name changes, including while an answered call is still connecting. */
+    internal fun ongoingPromoted(id: String) {
+        stopWatching()
+        visibleId = id
+    }
+
+    internal fun updateArkName(info: CallInfo) {
+        if (!info.viaArkCall || visibleId != info.id) return
+        val watcher = lockWatcher
+        if (watcher != null) watcher.rename(info.displayName)
+        else notify(buildOngoingCall(if (info.status.isOffHook) info else info.copy(status = CallStatus.DIALING)))
     }
 
     private fun directAnswer(info: CallInfo) =

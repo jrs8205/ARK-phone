@@ -97,7 +97,7 @@ class BackupStore(
     }
 
     suspend fun snapshot(): BackupSnapshot = lock.withRestoreLock {
-        baseSnapshot().copy(callLooks = looks?.exportRows())
+        baseSnapshot().copy(callLooks = looks?.exportRows()?.ifEmpty { null })
     }
 
     internal suspend fun export(codec: BackupCodec, password: String?, iterations: Int, limit: Int): PackedBackup =

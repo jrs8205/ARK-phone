@@ -415,4 +415,23 @@
     <string name="clipboard_no_number">No phone number on the clipboard</string>
     <string name="notification_channel_call_controls">Call controls</string>
     <string name="notification_channel_ark_call_controls">ARK call controls</string>
+    <string name="look_customise">Customise call screen</string>
+    <string name="look_pick">Choose picture</string>
+    <string name="look_remove">Remove picture</string>
+    <string name="look_default">Default</string>
+    <string name="look_preview">Preview</string>
+    <string name="look_leave">Leave without saving</string>
+    <string name="look_invalid_picture">Choose a smaller picture or a different image.</string>
+    <string name="look_error">Could not load or save the call screen. Try again.</string>
+    <string name="look_meri">Sea</string>
+    <string name="look_metsa">Forest</string>
+    <string name="look_liuske">Slate</string>
+    <string name="look_luumu">Plum</string>
+    <string name="look_taivas">Sky</string>
+    <string name="look_minttu">Mint</string>
+    <string name="look_hiekka">Sand</string>
+    <string name="look_laventeli">Lavender</string>
+    <string name="look_colour">Colour</string>
+    <string name="look_save">Save</string>
+    <string name="look_discard">Discard unsaved changes?</string>
 </resources>

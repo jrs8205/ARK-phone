@@ -187,6 +187,38 @@ class CallNotificationsTest {
     }
 
     @Test
+    fun arkNameRefreshRetainsTheChannelUpdatesTheWatcherAndNeverAlertsAgainOrRevivesAnOldCall() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val notices = notices()
+        notices.ensureChannels()
+        val first = incomingCall().copy(viaArkCall = true)
+        val named = first.copy(displayName = "Helper")
+        var channel: String? = null
+        notices.showIncomingCall(first, arkBanner = true, post = { channel = it.channelId })
+        fun current() = manager.activeNotifications.single().notification
+        notices.updateArkName(named)
+        val notice = current()
+        assertEquals(channel, notice.channelId)
+        assertTrue(notice.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertNull(notice.fullScreenIntent)
+        assertEquals("Helper", notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        notices.callScreenVisible(true)
+        assertEquals("Helper", current().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        notices.silenceRinging(named)
+        notices.updateArkName(named.copy(displayName = "New name"))
+        assertEquals(CallNotifications.CHANNEL_INCOMING_SILENCED, current().channelId)
+        notices.showOngoingCall(first.copy(status = CallStatus.ACTIVE))
+        notices.updateArkName(named.copy(status = CallStatus.ACTIVE))
+        val ongoing = current()
+        assertEquals("Helper", ongoing.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        notices.updateArkName(first.copy(id = "different"))
+        assertEquals("Helper", current().extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        notices.clear()
+        notices.updateArkName(named)
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test
     fun incomingNotificationNamesTheCallerByNumberForDoNotDisturb() {
         // Do Not Disturb's "calls from starred contacts / contacts" rule
         // matches the people attached to the notification, so an ARK ring

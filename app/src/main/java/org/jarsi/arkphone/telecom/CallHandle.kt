@@ -42,6 +42,10 @@ fun disconnectErrorOf(
 interface CallHandle {
     val id: String
     val number: String?
+    /** A platform handle can still carry digits when presentation is restricted. */
+    val canIdentify: Boolean get() = true
+    /** When an ARK code has multiple links, recheck all of them before showing a look. */
+    val linkedNumbers: List<String> get() = emptyList()
     val displayName: String?
     val telecomState: Int
     val connectTimeMillis: Long
@@ -73,6 +77,8 @@ data class CallInfo(
     val simAccountId: String? = null,
     val disconnectError: DisconnectError? = null,
     val viaArkCall: Boolean = false,
+    val canIdentify: Boolean = true,
+    val linkedNumbers: List<String> = emptyList(),
 )
 
 data class CallAudioUiState(

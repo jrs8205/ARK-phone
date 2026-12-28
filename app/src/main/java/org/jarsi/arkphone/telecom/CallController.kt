@@ -282,6 +282,8 @@ class CallController internal constructor(
         simAccountId = handle.simAccountId,
         disconnectError = handle.disconnectError,
         viaArkCall = handle.viaArkCall,
+        canIdentify = handle.canIdentify,
+        linkedNumbers = handle.linkedNumbers,
     )
 
     private fun publish() {

@@ -6,6 +6,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import org.jarsi.arkphone.ui.incall.*
 import androidx.test.core.app.ApplicationProvider
 import org.jarsi.arkphone.ui.components.templateCardColors
 import kotlin.math.max
@@ -50,6 +52,44 @@ class ThemeContrastTest {
     }
 
     private val scheme = ArkDarkColorScheme
+
+    @Test fun defaultCallScreenKeepsAllThemeColours() {
+        for (base in listOf(scheme, lightColorScheme(), darkColorScheme())) {
+            org.junit.Assert.assertSame(base, callScheme(base, null, false))
+        }
+    }
+
+    @Test
+    fun callContentControlsAndBarsStayLegibleEvenOnWhitePictures() {
+        assertEquals(Color(0xAD000000), PictureVeil)
+        assertEquals(org.jarsi.arkphone.looks.lookColors, callColors.keys)
+        for (base in listOf(scheme, lightColorScheme(), darkColorScheme())) {
+            for (id in callColors.keys + listOf(null)) for (photo in listOf(false, true)) {
+                val colors = callScheme(base, id, photo)
+                val back = if (photo) PictureVeil.compositeOver(Color.White) else colors.surface
+                val darkText = id in listOf("taivas", "minttu", "hiekka", "laventeli")
+                if (photo || id != null) {
+                    assertEquals(if (!photo && darkText) Color(0xFF111318) else Color.White, colors.onSurface)
+                    val toggles = lookToggleColors(colors)
+                    val disabled = toggles.disabledContentColor
+                    val fill = toggles.disabledContainerColor
+                    assertEquals(1f, fill.alpha)
+                    assertEquals(1f, disabled.alpha)
+                    assertTrue(disabled != toggles.contentColor && fill != toggles.containerColor)
+                    assertContrastAtLeast(4.5, disabled, fill, "disabled Hold $id")
+                    assertContrastAtLeast(4.5, colors.onSurface, back, "disabled Hold outline $id")
+                }
+                assertContrastAtLeast(if (photo) 7.8 else 4.5, colors.onSurface, back, "caller and DTMF $id")
+                assertContrastAtLeast(4.5, if (darkBars(colors)) Color.Black else Color.White, back, "system icons")
+                assertContrastAtLeast(4.5, colors.onSurface, colors.surfaceContainerHigh, "keypad")
+                assertContrastAtLeast(4.5, colors.onSurfaceVariant, colors.surfaceContainerHigh, "letters")
+                assertContrastAtLeast(4.5, colors.onPrimaryContainer, colors.primaryContainer, "avatar and toggle")
+                assertContrastAtLeast(4.5, colors.onPrimary, colors.primary, "selected")
+                assertContrastAtLeast(4.5, Color.White, CallGreen, "answer")
+                assertContrastAtLeast(4.5, Color.White, CallDeclineRed, "decline or end")
+            }
+        }
+    }
 
     @Test
     fun bodyTextMeetsAaa() {
