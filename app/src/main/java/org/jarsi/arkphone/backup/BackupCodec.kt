@@ -24,12 +24,15 @@ sealed class BackupError {
     data object PasswordRequired : BackupError()
     data object WrongPasswordOrDamaged : BackupError()
     data object Io : BackupError()
+    data object TooLarge : BackupError()
     data object CallInProgress : BackupError()
 }
 
 class BackupException(val error: BackupError, cause: Throwable? = null) : Exception(error.toString(), cause)
 
 data class BackupFileInfo(val version: Int, val encrypted: Boolean)
+
+internal data class PackedBackup(val snapshot: BackupSnapshot, val omitted: Int)
 
 /**
  * The backup file: a JSON envelope around the [BackupSnapshot] payload,
@@ -38,22 +41,14 @@ data class BackupFileInfo(val version: Int, val encrypted: Boolean)
  */
 class BackupCodec(private val random: SecureRandom = SecureRandom()) {
 
-    fun encode(snapshot: BackupSnapshot, password: String?, iterations: Int = DEFAULT_ITERATIONS): ByteArray {
-        val payload = snapshot.toJson().toString().toByteArray(Charsets.UTF_8)
-        val envelope = mutableMapOf<String, JsonElement>(
-            "format" to JsonPrimitive(FORMAT),
-            "version" to JsonPrimitive(VERSION),
-            "encrypted" to JsonPrimitive(password != null),
-        )
-        if (password == null) {
-            envelope["payload"] = Json.parseToJsonElement(String(payload, Charsets.UTF_8))
-        } else {
-            val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
-            val iv = ByteArray(IV_BYTES).also(random::nextBytes)
-            val cipher = Cipher.getInstance(CIPHER)
-            cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt, iterations), GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(AAD)
-            val ciphertext = cipher.doFinal(payload)
+    private fun header(encrypted: Boolean) = mutableMapOf<String, JsonElement>(
+        "format" to JsonPrimitive(FORMAT),
+        "version" to JsonPrimitive(VERSION),
+        "encrypted" to JsonPrimitive(encrypted),
+    )
+
+    private fun encryptedHeader(iterations: Int, salt: ByteArray, iv: ByteArray) =
+        header(true).also { envelope ->
             envelope["kdf"] = JsonObject(
                 mapOf(
                     "algorithm" to JsonPrimitive(KDF),
@@ -67,23 +62,82 @@ class BackupCodec(private val random: SecureRandom = SecureRandom()) {
                     "iv" to JsonPrimitive(base64(iv)),
                 ),
             )
-            envelope["ciphertext"] = JsonPrimitive(base64(ciphertext))
+        }
+
+    /** Measure the exact UTF-8 envelope, including Base64 padding and the authentication tag.
+     * Read one JPEG at a time. Derive a password key only once, for the selected payload. */
+    internal fun pack(
+        snapshot: BackupSnapshot,
+        password: String?,
+        iterations: Int,
+        limit: Int,
+        pictureSize: ((Int) -> Long?)? = null,
+        picture: (Int) -> ByteArray?,
+    ): PackedBackup {
+        val overhead = if (password == null) {
+            val envelope = header(false).apply { put("payload", JsonObject(emptyMap())) }
+            JsonObject(envelope).toString().length - 2
+        } else {
+            val envelope = encryptedHeader(iterations, ByteArray(SALT_BYTES), ByteArray(IV_BYTES))
+            envelope["ciphertext"] = JsonPrimitive("")
+            JsonObject(envelope).toString().length
+        }
+        fun fits(payload: Long) = overhead + (if (password == null) payload
+            else (payload + TAG_BITS / 8 + 2) / 3 * 4) <= limit
+        var size = snapshot.toJson().toString().toByteArray().size.toLong()
+        if (!fits(size)) throw BackupException(BackupError.TooLarge)
+        val rows = snapshot.callLooks?.toMutableList() ?: return PackedBackup(snapshot, 0)
+        var omitted = 0
+        fun addedBytes(length: Long) = ",\"picture\":\"\"".length + (length + 2) / 3 * 4
+        for (i in rows.indices.sortedByDescending { rows[it].changed }) {
+            // Once space runs low avoid decoding hundreds of JPEGs that cannot fit.
+            if (pictureSize != null) {
+                val length = pictureSize(i) ?: continue
+                if (!fits(size + addedBytes(length))) {
+                    omitted++
+                    continue
+                }
+            }
+            val bytes = picture(i) ?: continue
+            val extra = addedBytes(bytes.size.toLong())
+            if (bytes.isEmpty() || !fits(size + extra)) {
+                omitted++
+                continue
+            }
+            rows[i] = rows[i].copy(picture = base64(bytes))
+            size += extra
+        }
+        return PackedBackup(snapshot.copy(callLooks = rows), omitted)
+    }
+
+    fun encode(snapshot: BackupSnapshot, password: String?, iterations: Int = DEFAULT_ITERATIONS): ByteArray {
+        val envelope = if (password == null) {
+            header(false).apply { put("payload", snapshot.toJson()) }
+        } else {
+            val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
+            val iv = ByteArray(IV_BYTES).also(random::nextBytes)
+            val cipher = Cipher.getInstance(CIPHER)
+            cipher.init(Cipher.ENCRYPT_MODE, deriveKey(password, salt, iterations), GCMParameterSpec(TAG_BITS, iv))
+            cipher.updateAAD(AAD)
+            val ciphertext = cipher.doFinal(snapshot.toJson().toString().toByteArray(Charsets.UTF_8))
+            encryptedHeader(iterations, salt, iv).apply { put("ciphertext", JsonPrimitive(base64(ciphertext))) }
         }
         return JsonObject(envelope).toString().toByteArray(Charsets.UTF_8)
     }
 
     /** Reads only the envelope: enough to know whether to ask for a password. */
     fun inspect(bytes: ByteArray): BackupFileInfo = asBackupError(BackupError.NotABackup) {
-        val envelope = parseEnvelope(bytes)
-        BackupFileInfo(
-            version = (envelope["version"] as? JsonPrimitive)?.intOrNull ?: throw BackupException(BackupError.NotABackup),
-            encrypted = (envelope["encrypted"] as? JsonPrimitive)?.booleanOrNull ?: throw BackupException(BackupError.NotABackup),
-        )
+        fileInfo(parseEnvelope(bytes))
     }
+
+    private fun fileInfo(envelope: JsonObject) = BackupFileInfo(
+        version = (envelope["version"] as? JsonPrimitive)?.intOrNull ?: throw BackupException(BackupError.NotABackup),
+        encrypted = (envelope["encrypted"] as? JsonPrimitive)?.booleanOrNull ?: throw BackupException(BackupError.NotABackup),
+    )
 
     fun decode(bytes: ByteArray, password: String?): BackupSnapshot = asBackupError(BackupError.NotABackup) {
         val envelope = parseEnvelope(bytes)
-        val info = inspect(bytes)
+        val info = fileInfo(envelope)
         if (info.version != VERSION) throw BackupException(BackupError.UnsupportedVersion(info.version))
         val payload: JsonObject = if (!info.encrypted) {
             envelope["payload"] as? JsonObject ?: throw BackupException(BackupError.NotABackup)

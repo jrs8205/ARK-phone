@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.jarsi.arkphone.data.MessageTemplate
+import org.jarsi.arkphone.looks.MAX_LOOKS
 
 /** One preferences entry, typed so it can be written back exactly as it was. */
 data class BackupPreference(val key: String, val type: Type, val value: Any) {
@@ -60,6 +61,8 @@ data class BackupSnapshot(
     val whatsAppCalls: List<BackupWhatsAppCall>,
     // Missing in 1.30 and older. An explicit empty array clears the list.
     val messageTemplates: List<MessageTemplate>? = null,
+    val callLooks: List<BackupLook>? = null,
+    val invalidLooks: Int = 0,
 ) {
     fun toJson(): JsonObject = JsonObject(
         mutableMapOf<String, JsonElement>(
@@ -70,19 +73,26 @@ data class BackupSnapshot(
             "whatsAppCalls" to JsonArray(whatsAppCalls.map { it.toJson() }),
         ).apply {
             messageTemplates?.let { put("messageTemplates", MessageTemplate.encode(it)) }
+            callLooks?.let { put("callLooks", JsonArray(it.map(BackupLook::toJson))) }
         },
     )
 
     companion object {
         /** Throws [IllegalArgumentException] on any shape the app does not know. */
-        fun fromJson(json: JsonObject): BackupSnapshot = BackupSnapshot(
-            createdAtMillis = json.required("createdAtMillis").jsonPrimitive.long,
-            appVersion = json.required("appVersion").jsonPrimitive.content,
-            preferences = json.required("preferences").jsonArray.map { preferenceFromJson(it.jsonObject) },
-            arkLinks = json.required("arkLinks").jsonArray.map { arkLinkFromJson(it.jsonObject) },
-            whatsAppCalls = json.required("whatsAppCalls").jsonArray.map { whatsAppCallFromJson(it.jsonObject) },
-            messageTemplates = (json["messageTemplates"] as? JsonArray)?.let(MessageTemplate::decode),
-        )
+        fun fromJson(json: JsonObject): BackupSnapshot {
+            val rows = json["callLooks"] as? JsonArray
+            val looks = rows?.take(MAX_LOOKS)?.mapNotNull(BackupLook::decode)
+            return BackupSnapshot(
+                createdAtMillis = json.required("createdAtMillis").jsonPrimitive.long,
+                appVersion = json.required("appVersion").jsonPrimitive.content,
+                preferences = json.required("preferences").jsonArray.map { preferenceFromJson(it.jsonObject) },
+                arkLinks = json.required("arkLinks").jsonArray.map { arkLinkFromJson(it.jsonObject) },
+                whatsAppCalls = json.required("whatsAppCalls").jsonArray.map { whatsAppCallFromJson(it.jsonObject) },
+                messageTemplates = (json["messageTemplates"] as? JsonArray)?.let(MessageTemplate::decode),
+                callLooks = looks,
+                invalidLooks = rows.orEmpty().size - looks.orEmpty().size,
+            )
+        }
     }
 }
 

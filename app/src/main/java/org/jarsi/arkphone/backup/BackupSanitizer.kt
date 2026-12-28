@@ -84,12 +84,17 @@ object BackupSanitizer {
 
     private fun expectedType(key: String): Type? = KNOWN[key] ?: Type.STRING.takeIf { SPEED_DIAL_PATTERN.matches(key) }
 
-    fun sanitize(snapshot: BackupSnapshot): BackupSnapshot = snapshot.copy(
-        preferences = sanitizePreferences(snapshot.preferences),
-        arkLinks = snapshot.arkLinks.filter(::acceptableLink).take(MAX_LINKS),
-        whatsAppCalls = snapshot.whatsAppCalls.filter(::acceptableCall).take(MAX_CALLS),
-        messageTemplates = snapshot.messageTemplates?.let(MessageTemplate::checked),
-    )
+    fun sanitize(snapshot: BackupSnapshot): BackupSnapshot {
+        val looks = snapshot.callLooks?.take(org.jarsi.arkphone.looks.MAX_LOOKS)?.mapNotNull(BackupLook::checked)
+        return snapshot.copy(
+            preferences = sanitizePreferences(snapshot.preferences),
+            arkLinks = snapshot.arkLinks.filter(::acceptableLink).take(MAX_LINKS),
+            whatsAppCalls = snapshot.whatsAppCalls.filter(::acceptableCall).take(MAX_CALLS),
+            messageTemplates = snapshot.messageTemplates?.let(MessageTemplate::checked),
+            callLooks = looks,
+            invalidLooks = snapshot.invalidLooks + snapshot.callLooks.orEmpty().size - looks.orEmpty().size,
+        )
+    }
 
     private fun sanitizePreferences(preferences: List<BackupPreference>): List<BackupPreference> {
         val kept = preferences

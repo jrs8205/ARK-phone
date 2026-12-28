@@ -123,6 +123,24 @@ class LocalesTest {
     }
 
     @Test
+    fun backupLookMessagesAreLocalizedAndFormatBothCounts() {
+        for (tag in supported) {
+            val label = stringIn(tag, R.string.backup_looks_preview, 17, 26)
+            assertTrue(tag, label.contains("17") && label.contains("26"))
+            assertTrue(tag, stringIn(tag, R.string.backup_looks_omitted, 41).contains("41"))
+            if (tag != "en") {
+                assertNotEquals(tag, stringIn("en", R.string.backup_looks_preview, 17, 26), label)
+                assertNotEquals(tag, stringIn("en", R.string.backup_looks_omitted, 41),
+                    stringIn(tag, R.string.backup_looks_omitted, 41))
+                assertNotEquals(tag, stringIn("en", R.string.backup_error_too_large),
+                    stringIn(tag, R.string.backup_error_too_large))
+            }
+        }
+        val warning = stringIn("fi", R.string.backup_unencrypted_warning)
+        assertTrue(warning.contains("kuvat") && warning.contains("puhelinnumerot"))
+    }
+
+    @Test
     fun incomingArkCallNamesTheRouteInEveryLanguage() {
         val label = R.string.notification_incoming_ark_title
         val english = stringIn("en", label)

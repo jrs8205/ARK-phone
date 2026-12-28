@@ -246,6 +246,9 @@ fun BackupContent(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(previewText(preview))
+                    preview.looks?.let {
+                        Text(stringResource(R.string.backup_looks_preview, it.matched, it.leftOut))
+                    }
                     Text(stringResource(R.string.backup_restore_confirm_text))
                 }
             },
@@ -273,6 +276,7 @@ private fun previewText(preview: RestorePreview): String {
 @Composable
 private fun messageText(message: BackupMessage): String = when (message) {
     BackupMessage.Saved -> stringResource(R.string.backup_saved)
+    is BackupMessage.SavedWithoutPictures -> stringResource(R.string.backup_looks_omitted, message.omitted)
     BackupMessage.Restored -> stringResource(R.string.backup_restored)
     is BackupMessage.Failed -> when (val error = message.error) {
         BackupError.NotABackup -> stringResource(R.string.backup_error_not_a_backup)
@@ -280,6 +284,7 @@ private fun messageText(message: BackupMessage): String = when (message) {
         BackupError.PasswordRequired -> stringResource(R.string.backup_error_password_required)
         BackupError.WrongPasswordOrDamaged -> stringResource(R.string.backup_error_wrong_password)
         BackupError.Io -> stringResource(R.string.backup_error_io)
+        BackupError.TooLarge -> stringResource(R.string.backup_error_too_large)
         BackupError.CallInProgress -> stringResource(R.string.backup_error_call_in_progress)
     }
 }

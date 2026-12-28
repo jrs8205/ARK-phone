@@ -22,13 +22,17 @@ fun recipientKey(addresses: List<String>, region: String): String {
         if (address.any(Char::isLetter) || address.any { it in "*#;,@:" }) {
             "id:" + address.lowercase(Locale.ROOT)
         } else {
-            val compact = PhoneNumberUtils.normalizeNumber(address)
-            val international = if (compact.startsWith("00")) "+" + compact.drop(2) else compact
-            val e164 = if (region.isEmpty()) null else PhoneNumberUtils.formatNumberToE164(international, region)
-            e164 ?: international.ifEmpty { "id:$address" }
+            dialNumberKey(address, region).ifEmpty { "id:$address" }
         }
     }.distinct().sorted()
     return AddressListConverter().encode(canonical)
+}
+
+internal fun dialNumberKey(address: String, region: String): String {
+    val compact = PhoneNumberUtils.normalizeNumber(address)
+    val international = if (compact.startsWith("00")) "+" + compact.drop(2) else compact
+    val e164 = if (region.isEmpty()) null else PhoneNumberUtils.formatNumberToE164(international, region)
+    return e164 ?: international
 }
 
 /** After a lost SIM or a device transfer the same local spelling can resolve in a

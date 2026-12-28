@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import org.jarsi.arkphone.backup.BackupRecoveryStartup
 import org.jarsi.arkphone.data.BlockedNumbersMigration
 import org.jarsi.arkphone.data.SettingsCache
+import org.jarsi.arkphone.looks.CallLookRepository
 import org.jarsi.arkphone.di.ApplicationScope
 import org.jarsi.arkphone.telecom.CallNotifications
 import org.jarsi.arkphone.voip.VoipStartup
@@ -31,6 +32,7 @@ class ArkPhoneApp : Application() {
     @Inject lateinit var schedules: ScheduleEngine
 
     @Inject lateinit var backupRecovery: BackupRecoveryStartup
+    @Inject lateinit var callLooks: CallLookRepository
 
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
@@ -63,6 +65,13 @@ class ArkPhoneApp : Application() {
             if (DIAG) record(E.app_schedule_done) { since(started) }
         }
         voipStartup.ifPresent(VoipStartup::onAppStart)
+        appScope.launch {
+            try {
+                callLooks.cleanUp()
+            } catch (_: java.io.IOException) {
+                // Keep the published generation and retry on the next start.
+            }
+        }
         if (DIAG) record(E.app_ready) { since(began) }
     }
 }

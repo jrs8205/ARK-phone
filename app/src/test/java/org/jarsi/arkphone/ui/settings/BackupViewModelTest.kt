@@ -7,6 +7,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import android.app.Application
 import android.database.sqlite.SQLiteException
 import android.net.Uri
+import android.graphics.Bitmap
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.Room
@@ -26,6 +27,8 @@ import org.jarsi.arkphone.backup.BackupError
 import org.jarsi.arkphone.backup.BackupPreference
 import org.jarsi.arkphone.backup.BackupSnapshot
 import org.jarsi.arkphone.backup.BackupStore
+import org.jarsi.arkphone.backup.BackupLook
+import org.jarsi.arkphone.looks.*
 import org.jarsi.arkphone.backup.RestoreJournal
 import org.jarsi.arkphone.data.TableWriteLock
 import org.jarsi.arkphone.data.ArkPhoneDatabase
@@ -35,6 +38,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,6 +46,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.IOException
 
@@ -346,8 +351,88 @@ class BackupViewModelTest {
         viewModel.export(Uri.fromFile(file), password = null)
         testScheduler.advanceUntilIdle()
 
-        assertEquals(BackupMessage.Failed(BackupError.Io), viewModel.uiState.value.message)
+        assertEquals(BackupMessage.Failed(BackupError.TooLarge), viewModel.uiState.value.message)
         assertFalse(file.exists() && file.length() > 0)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun realPictureAcrossPhonesWithAndWithoutPasswordAndColourOnlyWhenFull() = runTest(dispatcher) {
+        val target = LookContact(1, "source-key", listOf(11), listOf("0401000002"), "A")
+        val source = tmp.newFile()
+        val image = Bitmap.createBitmap(96, 80, Bitmap.Config.ARGB_8888)
+        source.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        image.recycle()
+        val sender = CallLookRepository(tmp.newFolder(), dataStore, { 10L }, dispatcher) {
+            LookBook(listOf(target), "FI")
+        }
+        val picture = sender.draft(context.contentResolver, Uri.fromFile(source))
+        assertNotNull(picture)
+        source.delete()
+        assertTrue(sender.save(1, "meri", picture))
+        val backup = BackupStore(dataStore, db, { 42L }, "1.31", { emptySet() },
+            RestoreJournal(tmp.newFolder()), TableWriteLock {}, dispatcher, sender)
+        for (pw in listOf(null, "pass")) {
+            val file = tmp.newFile()
+            val vm = viewModel(backup)
+            vm.export(Uri.fromFile(file), pw)
+            testScheduler.advanceUntilIdle()
+            assertEquals(BackupMessage.Saved, vm.uiState.value.message)
+            assertFalse(file.readText().contains("source-key"))
+            assertFalse(file.readText().contains("call_looks_index"))
+            val snapshot = codec.decode(file.readBytes(), pw)
+            assertNotNull(snapshot.callLooks!!.single().picture)
+            val targetData = InMemoryPreferencesDataStore()
+            val destination = CallLookRepository(tmp.newFolder(), targetData, { 1L }, dispatcher) {
+                LookBook(listOf(LookContact(99, "dest", listOf(45), listOf("+358401000002"), "B")), "FI")
+            }
+            val reader = BackupStore(targetData, db, { 42L }, "1.31", { emptySet() },
+                RestoreJournal(tmp.newFolder()), TableWriteLock {}, dispatcher, destination)
+            reader.restore(snapshot)
+            assertEquals("meri", destination.forContact(99)!!.color)
+            assertNotNull(destination.forContact(99)!!.picture)
+            val limited = BackupViewModel(context.contentResolver, backup, codec, dispatcher,
+                1000, callController, admission, file.length().toInt() - 1)
+            limited.export(Uri.fromFile(file), pw)
+            testScheduler.advanceUntilIdle()
+            assertEquals(BackupMessage.SavedWithoutPictures(1), limited.uiState.value.message)
+            val small = codec.decode(file.readBytes(), pw)
+            assertNull(small.callLooks!!.single().picture)
+            assertEquals("meri", small.callLooks.single().color)
+            reader.restore(small)
+            assertNull(destination.forContact(99)!!.picture)
+            assertEquals("meri", destination.forContact(99)!!.color)
+        }
+    }
+
+    @Test
+    fun previewCountsTheTargetsAndMissingPermissionLeavesLocalLooksAlone() = runTest(dispatcher) {
+        var permission = true
+        val repo = CallLookRepository(tmp.newFolder(), dataStore, { 10L }, dispatcher) {
+            if (!permission) null else LookBook(listOf(
+                LookContact(1, "key", listOf(4), listOf("0401000002"), "A")), "FI")
+        }
+        val backup = BackupStore(dataStore, db, { 42L }, "1.31", { emptySet() },
+            RestoreJournal(tmp.newFolder()), TableWriteLock {}, dispatcher, repo)
+        val vm = viewModel(backup)
+        val file = file(identityFile.copy(callLooks = listOf(
+            BackupLook(listOf("+358401000002"), "minttu", 2),
+            BackupLook(listOf("0401000003"), "meri", 3))))
+        for (allowed in listOf(true, false)) {
+            permission = allowed
+            vm.chooseRestore(file)
+            testScheduler.advanceUntilIdle()
+            vm.decodeRestore(null)
+            testScheduler.advanceUntilIdle()
+            assertEquals(if (allowed) LookCounts(1, 1) else LookCounts(0, 2),
+                vm.uiState.value.pendingRestore!!.preview!!.looks)
+            vm.applyRestore()
+            testScheduler.advanceUntilIdle()
+            assertEquals(BackupMessage.Restored, vm.uiState.value.message)
+            assertEquals("Jarsi", dataStore.data.first()[stringPreferencesKey("ark_nickname")])
+        }
+        permission = true
+        assertEquals("minttu", repo.forContact(1)!!.color)
     }
 
     @Test
@@ -417,5 +502,38 @@ class BackupViewModelTest {
 
         assertEquals(BackupMessage.Failed(BackupError.NotABackup), viewModel.uiState.value.message)
         assertEquals(null, viewModel.uiState.value.pendingRestore)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unknownColourKeepsOnlyAUsablePictureAndCountsTheRestAsLeftOut() = runTest(dispatcher) {
+        val people = (1L..3L).map { LookContact(it, "key$it", listOf(it), listOf("040100000$it"), "Contact $it") }
+        val repo = CallLookRepository(tmp.newFolder(), dataStore, { 10L }, dispatcher) { LookBook(people, "FI") }
+        val backup = BackupStore(dataStore, db, { 42L }, "1.31", { emptySet() },
+            RestoreJournal(tmp.newFolder()), TableWriteLock {}, dispatcher, repo)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        val bytes = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, bytes)
+        bitmap.recycle()
+        val jpeg = java.util.Base64.getEncoder().encodeToString(bytes.toByteArray())
+        val input = file(identityFile.copy(callLooks = listOf(
+            BackupLook(people[0].numbers, "future", 3, jpeg),
+            BackupLook(people[1].numbers, "future", 2),
+            BackupLook(people[2].numbers, "future", 1, "broken"),
+        )))
+        val vm = viewModel(backup)
+        vm.chooseRestore(input)
+        testScheduler.advanceUntilIdle()
+        vm.decodeRestore(null)
+        testScheduler.advanceUntilIdle()
+        assertEquals(LookCounts(1, 2), vm.uiState.value.pendingRestore!!.preview!!.looks)
+        vm.applyRestore()
+        testScheduler.advanceUntilIdle()
+        assertEquals(BackupMessage.Restored, vm.uiState.value.message)
+        val restored = repo.forContact(1)!!
+        assertNull(restored.color)
+        assertNotNull(restored.picture)
+        assertNull(repo.forContact(2))
+        assertNull(repo.forContact(3))
     }
 }

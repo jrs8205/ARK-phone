@@ -23,6 +23,7 @@ import org.jarsi.arkphone.backup.BackupSanitizer
 import org.jarsi.arkphone.backup.BackupSnapshot
 import org.jarsi.arkphone.backup.BackupStore
 import org.jarsi.arkphone.di.IoDispatcher
+import org.jarsi.arkphone.looks.LookCounts
 import org.jarsi.arkphone.telecom.CallController
 import org.jarsi.arkphone.voip.ArkCallAdmission
 import java.io.ByteArrayOutputStream
@@ -34,12 +35,14 @@ import javax.inject.Inject
 
 sealed interface BackupMessage {
     data object Saved : BackupMessage
+    data class SavedWithoutPictures(val omitted: Int) : BackupMessage
     data object Restored : BackupMessage
     data class Failed(val error: BackupError) : BackupMessage
 }
 
 /** What a decoded file would install, as the sanitizer will keep it. */
-data class RestorePreview(val arkCode: String?, val nickname: String, val linkedContacts: Int)
+data class RestorePreview(val arkCode: String?, val nickname: String, val linkedContacts: Int,
+                          val looks: LookCounts? = null)
 
 data class PendingRestore(val uri: Uri, val encrypted: Boolean, val preview: RestorePreview? = null)
 
@@ -86,12 +89,13 @@ class BackupViewModel(
     fun export(uri: Uri, password: String?) {
         run {
             withContext(io) {
-                val bytes = codec.encode(store.snapshot(), password, iterations)
+                val packed = store.export(codec, password, iterations, maxFileBytes)
+                val bytes = codec.encode(packed.snapshot, password, iterations)
                 // The reader refuses anything larger; "saved" must mean restorable.
-                if (bytes.size > maxFileBytes) throw BackupException(BackupError.Io)
+                if (bytes.size > maxFileBytes) throw BackupException(BackupError.TooLarge)
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                     ?: throw IOException("no stream for $uri")
-                BackupMessage.Saved
+                if (packed.omitted == 0) BackupMessage.Saved else BackupMessage.SavedWithoutPictures(packed.omitted)
             }
         }
     }
@@ -116,8 +120,9 @@ class BackupViewModel(
         val pending = _uiState.value.pendingRestore ?: return
         run {
             val snapshot = withContext(io) { BackupSanitizer.sanitize(codec.decode(read(pending.uri), password)) }
+            val preview = snapshot.preview().copy(looks = store.previewLooks(snapshot))
             decoded = snapshot
-            _uiState.update { it.copy(pendingRestore = pending.copy(preview = snapshot.preview())) }
+            _uiState.update { it.copy(pendingRestore = pending.copy(preview = preview)) }
             null
         }
     }

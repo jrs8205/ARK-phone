@@ -27,6 +27,8 @@ import org.jarsi.arkphone.data.TableWriteLock
 import org.jarsi.arkphone.di.IoDispatcher
 import org.jarsi.arkphone.data.WhatsAppCallEntity
 import org.jarsi.arkphone.util.Clock
+import org.jarsi.arkphone.looks.CallLookRepository
+import org.jarsi.arkphone.looks.LookCounts
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -46,6 +48,7 @@ class BackupStore(
     private val journal: RestoreJournal,
     private val lock: TableWriteLock,
     private val io: CoroutineDispatcher,
+    private val looks: CallLookRepository? = null,
 ) {
     @Inject
     constructor(
@@ -56,12 +59,14 @@ class BackupStore(
         simAccounts: SimAccountRepository,
         lock: TableWriteLock,
         @IoDispatcher io: CoroutineDispatcher,
+        looks: CallLookRepository,
     ) : this(
         dataStore, database, clock, BuildConfig.VERSION_NAME,
         { simAccounts.accounts().map { it.id }.toSet() },
         RestoreJournal(context.noBackupFilesDir),
         lock,
         io,
+        looks,
     )
 
     /**
@@ -92,6 +97,23 @@ class BackupStore(
     }
 
     suspend fun snapshot(): BackupSnapshot = lock.withRestoreLock {
+        baseSnapshot().copy(callLooks = looks?.exportRows())
+    }
+
+    internal suspend fun export(codec: BackupCodec, password: String?, iterations: Int, limit: Int): PackedBackup =
+        lock.withRestoreLock {
+            val base = baseSnapshot()
+            looks?.pack(base, codec, password, iterations, limit)
+                ?: codec.pack(base, password, iterations, limit) { null }
+        }
+
+    internal suspend fun previewLooks(snapshot: BackupSnapshot): LookCounts? {
+        val rows = snapshot.callLooks ?: return null
+        val counts = looks?.preview(rows) ?: LookCounts(0, rows.size)
+        return counts.copy(leftOut = counts.leftOut + snapshot.invalidLooks)
+    }
+
+    private suspend fun baseSnapshot(): BackupSnapshot {
         finishPending()
         val settings = dataStore.data.first()
         val preferences = settings.asMap()
@@ -114,7 +136,7 @@ class BackupStore(
                 sourcePackage = it.sourcePackage,
             )
         }
-        BackupSnapshot(clock.nowMillis(), appVersion, preferences, links, calls, MessageTemplateRepository.read(settings))
+        return BackupSnapshot(clock.nowMillis(), appVersion, preferences, links, calls, MessageTemplateRepository.read(settings))
     }
 
     /**
@@ -155,47 +177,55 @@ class BackupStore(
         lock.withRestoreLock {
             withContext(NonCancellable) {
                 finishPending()
-                val restoreId = UUID.randomUUID().toString()
-                journal.write(restoreId, snapshot)
-                var preferencesCommitted = false
-                try {
-                    database.withTransaction {
-                        replaceTables(snapshot)
-                        dataStore.edit { prefs ->
-                            // Preserve the latest local value for legacy files, inside the same edit.
-                            val previous = MessageTemplateRepository.raw(prefs)
-                            prefs.clear()
-                            snapshot.preferences.forEach { put(prefs, it) }
-                            if (snapshot.messageTemplates != null) {
-                                MessageTemplateRepository.write(prefs, snapshot.messageTemplates)
-                            } else if (previous != null) {
-                                prefs[MessageTemplateRepository.key] = previous
-                            }
-                            prefs[RESTORE_ID_KEY] = restoreId
-                        }
-                        preferencesCommitted = true
-                    }
-                } catch (e: Exception) {
-                    if (!preferencesCommitted) {
-                        // SQLite rolled the tables back and the preferences
-                        // are as they were: nothing is left for anyone to
-                        // finish.
-                        journal.delete()
-                        throw e
-                    }
-                    // The preferences are in, the tables are not. Finish now
-                    // if the database lets us; otherwise the journal stays
-                    // and the next start finishes it.
-                    try {
-                        database.withTransaction { replaceTables(snapshot) }
-                    } catch (retry: Exception) {
-                        e.addSuppressed(retry)
-                        throw e
-                    }
-                }
-                journal.delete()
+                val commit: suspend (String?) -> Unit = { index -> commitRestore(snapshot, index) }
+                if (looks == null) commit(null) else looks.withRestore(snapshot.callLooks, commit)
             }
         }
+    }
+
+    private suspend fun commitRestore(snapshot: BackupSnapshot, index: String?) {
+        val restoreId = UUID.randomUUID().toString()
+        // Recovery replays tables only. The index and pictures are already durable.
+        journal.write(restoreId, snapshot.copy(callLooks = null, invalidLooks = 0))
+        var preferencesCommitted = false
+        try {
+            database.withTransaction {
+                replaceTables(snapshot)
+                dataStore.edit { prefs ->
+                    // Preserve the latest local value for legacy files, inside the same edit.
+                    val previous = MessageTemplateRepository.raw(prefs)
+                    val nextIndex = index ?: prefs[CallLookRepository.indexKey]
+                    prefs.clear()
+                    if (nextIndex != null) prefs[CallLookRepository.indexKey] = nextIndex
+                    snapshot.preferences.forEach { put(prefs, it) }
+                    if (snapshot.messageTemplates != null) {
+                        MessageTemplateRepository.write(prefs, snapshot.messageTemplates)
+                    } else if (previous != null) {
+                        prefs[MessageTemplateRepository.key] = previous
+                    }
+                    prefs[RESTORE_ID_KEY] = restoreId
+                }
+                preferencesCommitted = true
+            }
+        } catch (e: Exception) {
+            if (!preferencesCommitted) {
+                // SQLite rolled the tables back and the preferences
+                // are as they were: nothing is left for anyone to
+                // finish.
+                journal.delete()
+                throw e
+            }
+            // The preferences are in, the tables are not. Finish now
+            // if the database lets us; otherwise the journal stays
+            // and the next start finishes it.
+            try {
+                database.withTransaction { replaceTables(snapshot) }
+            } catch (retry: Exception) {
+                e.addSuppressed(retry)
+                throw e
+            }
+        }
+        journal.delete()
     }
 
     private suspend fun replaceTables(snapshot: BackupSnapshot) {
@@ -258,7 +288,8 @@ class BackupStore(
          * This phone's push registration. Restoring another phone's token
          * would keep the worker waking that phone instead of this one.
          */
-        val DEVICE_ONLY_KEYS = setOf("ark_synced_fcm_token", "ark_synced_fcm_account", "backup_restore_id")
+        val DEVICE_ONLY_KEYS = setOf("ark_synced_fcm_token", "ark_synced_fcm_account", "backup_restore_id",
+            CallLookRepository.indexKey.name)
 
         /** Written with the restored preferences; tells a journal whether they committed. */
         private val RESTORE_ID_KEY = stringPreferencesKey("backup_restore_id")

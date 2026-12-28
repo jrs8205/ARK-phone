@@ -2,6 +2,7 @@ package org.jarsi.arkphone.backup
 
 import org.jarsi.arkphone.data.MessageDraft
 import org.jarsi.arkphone.data.MessageTemplate
+import org.jarsi.arkphone.looks.*
 import org.jarsi.arkphone.data.MessageTemplateRepository
 import org.jarsi.arkphone.data.ScheduledSms
 import java.io.IOException
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.launch
 import android.app.Application
+import android.graphics.Bitmap
 import android.content.ContentValues
 import android.database.sqlite.SQLiteException
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -62,6 +64,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /** Framework SQLite whose writes can be made to fail on demand. */
@@ -459,6 +462,66 @@ class BackupStoreTest {
         listOf(BackupArkLink("1", "+1", "ARK-AAAA-AAAA", "Other", "pk", 1L)),
         listOf(BackupWhatsAppCall("Imported", "+358401234567", "INCOMING", 9L, 61, false, "com.whatsapp")),
     )
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun lookSwitchIsAtomicWithPreferencesAndRecoveryAndOldFilesPreserveIt() = runTest {
+        val faults = FaultyWrites()
+        val room = faultyDatabase(faults)
+        val data = InMemoryPreferencesDataStore()
+        fun repo() = CallLookRepository(File(journalDir, "call-looks"), data, { 8L }, Dispatchers.IO) {
+            LookBook(listOf(LookContact(23, "local", listOf(90), listOf("0401000002"), "A")), "FI")
+        }
+        fun backup() = BackupStore(data, room, { 9L }, "1.31", { emptySet() },
+            RestoreJournal(journalDir), lock, Dispatchers.IO, repo())
+        val source = tmp.newFile()
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        val picture = LookPicture.fromFile(source)!!
+        val file = importedFile.copy(callLooks = listOf(BackupLook(listOf("+358401000002"), "minttu", 3,
+            java.util.Base64.getEncoder().encodeToString(picture.jpeg))))
+        fun pictures() = File(journalDir, "call-looks").listFiles().orEmpty().filter { it.extension == "jpg" }
+        try {
+            repo().save(23, "meri", picture)
+            val original = pictures().single()
+            val old = data.data.first()[CallLookRepository.indexKey]
+            data.beforeNextUpdate = {
+                assertEquals(2, pictures().size)
+                assertTrue(original.exists())
+                throw IOException("disk full")
+            }
+            try { backup().restore(file); fail() } catch (_: IOException) {}
+            repo().cleanUp()
+            assertEquals(old, data.data.first()[CallLookRepository.indexKey])
+            assertEquals(original, pictures().single())
+            assertEquals("meri", repo().forContact(23)!!.color)
+            assertTrue(room.arkLinkDao().all().isEmpty())
+            faults.failNextCommit = true
+            faults.failWritesAfterCommitFault = true
+            try { backup().restore(file); fail() } catch (_: SQLiteException) {}
+            assertTrue(RestoreJournal(journalDir).exists())
+            assertNull(RestoreJournal(journalDir).read()!!.snapshot.callLooks)
+            assertEquals("minttu", repo().forContact(23)!!.color)
+            assertNotNull(repo().forContact(23)!!.picture)
+            repo().cleanUp()
+            assertFalse(original.exists())
+            assertEquals(1, pictures().size)
+            faults.failWrites = false
+            backup().recoverInterruptedRestore()
+            assertEquals(importedFile.arkLinks, backup().snapshot().arkLinks)
+            assertFalse(RestoreJournal(journalDir).exists())
+            val current = data.data.first()[CallLookRepository.indexKey]!!
+            val codec = BackupCodec()
+            for (legacy in listOf(importedFile.copy(appVersion = "1.30"),
+                importedFile.copy(appVersion = "1.31", messageTemplates = emptyList()))) {
+                backup().restore(codec.decode(codec.encode(legacy, null), null))
+                assertEquals(current, data.data.first()[CallLookRepository.indexKey])
+                assertEquals("minttu", repo().forContact(23)!!.color)
+                assertNotNull(repo().forContact(23)!!.picture)
+                assertFalse(backup().snapshot().preferences.any { it.key == CallLookRepository.indexKey.name })
+            }
+        } finally { room.close() }
+    }
 
     @Test
     fun aFailedCommitAfterThePreferencesWriteStillCompletesTheRestore() = runTest {
