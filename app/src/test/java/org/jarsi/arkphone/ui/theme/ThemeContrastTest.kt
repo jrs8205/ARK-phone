@@ -7,6 +7,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import org.jarsi.arkphone.ui.components.templateCardColors
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -55,6 +56,26 @@ class ThemeContrastTest {
         assertContrastAtLeast(7.0, scheme.onSurface, scheme.surface, "onSurface/surface")
         assertContrastAtLeast(7.0, scheme.onSurfaceVariant, scheme.surface, "onSurfaceVariant/surface")
         assertContrastAtLeast(7.0, scheme.onBackground, scheme.background, "onBackground/background")
+    }
+
+    @Test
+    @Config(sdk = [31, 35])
+    fun templateTextMeetsAaaOnTheActualCardIncludingLowContrastPalettes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val palettes = listOf(scheme, lightColorScheme(), darkColorScheme(),
+            dynamicDarkColorScheme(context), dynamicLightColorScheme(context))
+        val muted = Color(0xFF888888)
+        val stressed = (0..255).map {
+            scheme.copy(surfaceContainerHigh = Color(it, it, it), onSurface = muted, onSurfaceVariant = muted)
+        }
+        for (palette in palettes + stressed) {
+            val card = templateCardColors(palette)
+            assertContrastAtLeast(7.0, card.title, card.container, "template title")
+            assertContrastAtLeast(7.0, card.preview, card.container, "template preview")
+            if (contrast(palette.onSurfaceVariant, palette.surfaceContainerHigh) >= 7.0) {
+                assertEquals(palette.onSurfaceVariant, card.preview)
+            }
+        }
     }
 
     @Test

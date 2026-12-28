@@ -188,6 +188,7 @@
     <string name="notification_channel_incoming">Chamadas recebidas</string>
     <string name="notification_channel_ongoing">Chamadas em andamento</string>
     <string name="notification_incoming_title">Chamada recebida</string>
+    <string name="notification_incoming_ark_title">Chamada ARK recebida</string>
     <string name="return_to_call">Voltar à chamada · %1$s</string>
     <string name="notification_ongoing_title">Chamada em andamento</string>
     <string name="onboarding_title">Boas-vindas ao ARK-telefone</string>

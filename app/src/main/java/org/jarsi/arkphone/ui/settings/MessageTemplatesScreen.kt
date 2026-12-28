@@ -1,7 +1,6 @@
 package org.jarsi.arkphone.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +25,8 @@ import kotlinx.coroutines.launch
 import org.jarsi.arkphone.R
 import org.jarsi.arkphone.data.MessageTemplate
 import org.jarsi.arkphone.data.MessageTemplateRepository
+import org.jarsi.arkphone.ui.components.MessageTemplateCard
+import org.jarsi.arkphone.ui.components.previewText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,7 +101,8 @@ internal fun MessageTemplatesScreen(repository: MessageTemplateRepository, onBac
             return@Scaffold
         }
         val list = rows ?: return@Scaffold
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (list.isEmpty()) item {
                 Text(stringResource(R.string.template_help), Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
@@ -115,9 +117,8 @@ internal fun MessageTemplatesScreen(repository: MessageTemplateRepository, onBac
                 }
             }
             items(list, key = { it.id }) { row ->
-                ListItem(modifier = Modifier.clickable { edit(row) },
-                    headlineContent = { Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = { Icon(Icons.Filled.Edit, stringResource(R.string.schedule_edit)) })
+                MessageTemplateCard(row.title, row.previewText,
+                    trailing = { Icon(Icons.Filled.Edit, stringResource(R.string.schedule_edit)) }) { edit(row) }
             }
         }
     }

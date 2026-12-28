@@ -188,6 +188,7 @@
     <string name="notification_channel_incoming">Llamadas entrantes</string>
     <string name="notification_channel_ongoing">Llamadas en curso</string>
     <string name="notification_incoming_title">Llamada entrante</string>
+    <string name="notification_incoming_ark_title">Llamada ARK entrante</string>
     <string name="return_to_call">Volver a la llamada · %1$s</string>
     <string name="notification_ongoing_title">Llamada en curso</string>
     <string name="onboarding_title">Te damos la bienvenida a ARK-teléfono</string>

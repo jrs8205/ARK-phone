@@ -12,6 +12,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -419,13 +420,20 @@ class CallNotifications internal constructor(
             channel == CHANNEL_DISPLAY_CARRIER
         val decline = callAction(info.id, ACTION_DECLINE)
         val answer = callAction(info.id, ACTION_ANSWER, activity = !direct, service = direct && info.viaArkCall)
+        val incomingText = context.getString(
+            if (info.viaArkCall) R.string.notification_incoming_ark_title else R.string.notification_incoming_title,
+        )
         return NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification_call)
             .preferSmallIcon()
             .setContentTitle(caller.name)
-            .setContentText(context.getString(R.string.notification_incoming_title))
+            .setContentText(incomingText)
             .apply {
                 if (info.viaArkCall || carrierBanner) {
+                    // Before Android 12, CallStyle reads the compat extras to choose its body text.
+                    if (info.viaArkCall && Build.VERSION.SDK_INT < 31) {
+                        extras.putCharSequence(NotificationCompat.EXTRA_TEXT, incomingText)
+                    }
                     setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
                     if (info.viaArkCall) setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 } else {

@@ -193,6 +193,7 @@
     <string name="notification_channel_incoming">Входящие вызовы</string>
     <string name="notification_channel_ongoing">Текущие вызовы</string>
     <string name="notification_incoming_title">Входящий вызов</string>
+    <string name="notification_incoming_ark_title">Входящий ARK-вызов</string>
     <string name="return_to_call">Вернуться к звонку · %1$s</string>
     <string name="notification_ongoing_title">Текущий вызов</string>
     <string name="onboarding_title">Добро пожаловать в ARK-телефон</string>

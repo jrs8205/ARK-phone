@@ -137,6 +137,11 @@ android {
     }
 }
 
+// The full Robolectric suite retains several Android runtimes in one test JVM.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)

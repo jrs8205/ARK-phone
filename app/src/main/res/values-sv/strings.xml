@@ -183,6 +183,7 @@
     <string name="notification_channel_incoming">Inkommande samtal</string>
     <string name="notification_channel_ongoing">Pågående samtal</string>
     <string name="notification_incoming_title">Inkommande samtal</string>
+    <string name="notification_incoming_ark_title">Inkommande ARK-samtal</string>
     <string name="return_to_call">Återgå till samtalet · %1$s</string>
     <string name="notification_ongoing_title">Pågående samtal</string>
     <string name="onboarding_title">Välkommen till ARK-telefon</string>

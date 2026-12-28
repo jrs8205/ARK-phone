@@ -183,6 +183,7 @@
     <string name="notification_channel_incoming">Eingehende Anrufe</string>
     <string name="notification_channel_ongoing">Laufende Anrufe</string>
     <string name="notification_incoming_title">Eingehender Anruf</string>
+    <string name="notification_incoming_ark_title">Eingehender ARK-Anruf</string>
     <string name="return_to_call">Zurück zum Anruf · %1$s</string>
     <string name="notification_ongoing_title">Laufender Anruf</string>
     <string name="onboarding_title">Willkommen bei ARK-Telefon</string>

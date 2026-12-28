@@ -123,6 +123,21 @@ class LocalesTest {
     }
 
     @Test
+    fun incomingArkCallNamesTheRouteInEveryLanguage() {
+        val label = R.string.notification_incoming_ark_title
+        val english = stringIn("en", label)
+        assertEquals("Incoming ARK call", english)
+        assertEquals("Saapuva ARK-puhelu", stringIn("fi", label))
+        for (tag in supported) {
+            val text = stringIn(tag, label)
+            assertTrue(tag, text.contains("ARK"))
+            assertNotEquals(tag, stringIn(tag, R.string.notification_incoming_title), text)
+            assertNotEquals(tag, stringIn(tag, R.string.incall_ark_call), text)
+            if (tag != "en") assertNotEquals(tag, english, text)
+        }
+    }
+
+    @Test
     fun arkCallLabelsAndFallbackDescriptionsAreLocalized() {
         assertEquals("ARK call", stringIn("en", R.string.incall_ark_call))
         assertEquals("ARK-puhelu", stringIn("fi", R.string.incall_ark_call))

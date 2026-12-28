@@ -193,6 +193,7 @@
     <string name="notification_channel_incoming">Połączenia przychodzące</string>
     <string name="notification_channel_ongoing">Trwające połączenia</string>
     <string name="notification_incoming_title">Połączenie przychodzące</string>
+    <string name="notification_incoming_ark_title">Połączenie przychodzące ARK</string>
     <string name="return_to_call">Wróć do rozmowy · %1$s</string>
     <string name="notification_ongoing_title">Trwające połączenie</string>
     <string name="onboarding_title">Witamy w ARK-telefonie</string>

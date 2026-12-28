@@ -184,6 +184,7 @@
     <string name="notification_channel_incoming">Incoming calls</string>
     <string name="notification_channel_ongoing">Ongoing calls</string>
     <string name="notification_incoming_title">Incoming call</string>
+    <string name="notification_incoming_ark_title">Incoming ARK call</string>
     <string name="return_to_call">Return to call · %1$s</string>
     <string name="notification_ongoing_title">Ongoing call</string>
     <string name="onboarding_title">Welcome to ARK-phone</string>

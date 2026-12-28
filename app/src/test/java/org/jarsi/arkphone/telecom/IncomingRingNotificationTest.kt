@@ -53,6 +53,27 @@ class IncomingRingNotificationTest {
         notices.ensureChannels()
     }
 
+    @Test
+    @Config(sdk = [26, 29, 30, 31, 35, 36])
+    fun incomingTextFollowsTheCallThroughBannerSystemAndQuietUpdates() {
+        for (ark in listOf(false, true)) {
+            val info = call.copy(viaArkCall = ark)
+            val display = if (ark) CallNotifications.CHANNEL_DISPLAY_ARK else CallNotifications.CHANNEL_DISPLAY_CARRIER
+            val system = if (ark) CallNotifications.CHANNEL_INCOMING_ARK else CallNotifications.CHANNEL_INCOMING
+            val expected = if (ark) "Incoming ARK call" else "Incoming call"
+            for (notice in listOf(
+                notices.buildIncomingCall(info, channel = display),
+                notices.buildIncomingCall(info, channel = system),
+                notices.buildIncomingCall(info, channel = CallNotifications.CHANNEL_DISPLAY, update = true),
+                notices.buildIncomingCall(info, channel = system, update = true),
+                notices.buildIncomingCall(info, channel = CallNotifications.CHANNEL_INCOMING_SILENCED, quiet = true),
+            )) {
+                assertEquals(notice.channelId, expected, notice.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+                assertEquals("Caller", notice.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            }
+        }
+    }
+
     @Test fun ringingAfterMessagesAndMissedCallsHasOnlyOneIndependentSourceOfBothEffects() {
         for (id in listOf(10018, 10018, 2)) {
             manager.notify(id, Notification.Builder(context, "other")
@@ -291,6 +312,8 @@ class IncomingRingNotificationTest {
                 else -> CallNotifications.CHANNEL_DISPLAY
             }
             assertEquals(case, expected, n.channelId)
+            assertEquals(case, if (ark) "Incoming ARK call" else "Incoming call",
+                n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
             assertEquals(case, system, channel.sound != null)
             assertEquals(case, system, channel.shouldVibrate())
             assertEquals(case, system, n.flags and Notification.FLAG_INSISTENT != 0)
