@@ -425,7 +425,6 @@
     <string name="look_remove">Quitar imagen</string>
     <string name="look_default">Predeterminado</string>
     <string name="look_preview">Vista previa</string>
-    <string name="look_leave">Salir sin guardar</string>
     <string name="look_invalid_picture">Elige una imagen más pequeña u otra imagen.</string>
     <string name="look_error">No se pudo cargar o guardar la pantalla de llamada. Vuelve a intentarlo.</string>
     <string name="look_meri">Mar</string>
@@ -438,5 +437,6 @@
     <string name="look_laventeli">Lavanda</string>
     <string name="look_colour">Color</string>
     <string name="look_save">Guardar</string>
-    <string name="look_discard">¿Descartar los cambios sin guardar?</string>
+    <string name="look_save_question">¿Guardar los cambios?</string>
+    <string name="look_discard_changes">Descartar cambios</string>
 </resources>

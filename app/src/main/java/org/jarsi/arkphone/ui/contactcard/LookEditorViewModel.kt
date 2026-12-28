@@ -24,10 +24,11 @@ internal data class EditorState(
     val look: LoadedLook = LoadedLook(null, null),
     val busy: Boolean = true,
     val saved: Boolean = false,
+    val askToSave: Boolean = false,
     @StringRes val error: Int? = null,
 )
 
-/** Only the processed JPEG and its preview survive rotation, never the temporary picker URI. */
+/** The draft and its question survive rotation together. Neither goes into saved instance state. */
 @HiltViewModel
 internal class LookEditorViewModel @Inject constructor(
     private val repository: CallLookRepository,
@@ -43,6 +44,10 @@ internal class LookEditorViewModel @Inject constructor(
 
     fun hasChanges(): Boolean = draft.value.look.color != originalColor ||
         !picture?.jpeg.contentEquals(originalPicture?.jpeg)
+
+    fun showSavePrompt(show: Boolean) {
+        if (!draft.value.busy) draft.value = draft.value.copy(askToSave = show)
+    }
 
     fun open(id: Long) {
         if (contact == id) return
@@ -68,7 +73,7 @@ internal class LookEditorViewModel @Inject constructor(
     }
 
     private fun work(@StringRes error: Int = R.string.look_error, body: suspend () -> EditorState?) {
-        val before = draft.value
+        val before = draft.value.copy(askToSave = false)
         draft.value = before.copy(busy = true, error = null)
         task = viewModelScope.launch {
             val next = try {

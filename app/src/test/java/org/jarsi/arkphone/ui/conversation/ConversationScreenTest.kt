@@ -1,6 +1,7 @@
 package org.jarsi.arkphone.ui.conversation
 
 import org.jarsi.arkphone.data.ScheduledSms
+import org.jarsi.arkphone.data.MessageTemplate
 import org.jarsi.arkphone.data.ScheduleState
 import android.app.Application
 import android.net.Uri
@@ -58,6 +59,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -902,9 +904,10 @@ class ConversationScreenTest {
     }
 
     @Test
-    fun aFallbackMessageAddressDoesNotConfirmTheThreadRecipient() = withScheduleScreen(emptyList()) { model ->
+    fun aFallbackMessageAddressDoesNotConfirmTheThreadRecipient() = withScheduleScreen(emptyList(), rows = templates) { model ->
         assertEquals("+358441234567", model.uiState.value.address)
         composeRule.onNodeWithTag("composer_input").assertIsNotEnabled()
+        composeRule.onNodeWithTag("composer_templates").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Schedule message").assertDoesNotExist()
     }
 
@@ -959,6 +962,8 @@ class ConversationScreenTest {
         composeRule.waitForIdle()
     }
 
+    private val templates = listOf(MessageTemplate("trip", "Trip", "On my way\n🙂"))
+
     private fun withScheduleScreen(
         recipients: List<String> = listOf("0401234567"),
         fontScale: Float = 1f,
@@ -972,6 +977,7 @@ class ConversationScreenTest {
         prefill: String? = null,
         existing: String? = null,
         keypad: Boolean = false,
+        rows: List<MessageTemplate> = emptyList(),
         check: MessageOutbox.(ConversationViewModel) -> Unit,
     ) {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -1006,7 +1012,7 @@ class ConversationScreenTest {
             composeRule.runOnUiThread { model.open(3L, prefill, fromKeypad = keypad) }
             composeRule.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                    ConversationScreen(model, {}, {}, {}, fromTemplate = keypad && prefill != null)
+                    ConversationScreen(model, {}, {}, {}, templates = rows, fromTemplate = keypad && prefill != null)
                 }
             }
             drainOutbox()
@@ -1022,9 +1028,34 @@ class ConversationScreenTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun templateChipUpdatesTheRealDraftWithoutSending() {
+        val sender = FakeSmsSender()
+        withScheduleScreen(existing = "Before", sender = sender, rows = templates) { model ->
+            val draft = requireNotNull(model.composer).draft
+            val field = composeRule.onNodeWithTag("composer_input")
+            field.performTextInput("!")
+            composeRule.onNodeWithTag("composer_templates").performScrollToIndex(1)
+            composeRule.onNodeWithText("Trip").performClick()
+            val expected = "Before! On my way\n🙂"
+            field.assertIsFocused().assertTextContains(expected)
+            composeRule.runOnIdle {
+                assertEquals(expected.length, draft.value.selection.start)
+                draft.flush()
+            }
+            val stored = scope.async { locked { dao.draft(draft.key)?.body } }
+            drainOutbox()
+            assertEquals(expected, stored.getCompleted())
+            assertTrue(sender.sent.isEmpty())
+        }
+    }
+
+    @Test
     fun keypadTemplateShowsKeepAndReplaceWithoutSending() {
         val sender = FakeSmsSender()
-        withScheduleScreen(sender = sender, prefill = "Template", existing = "Draft text", keypad = true) {
+        withScheduleScreen(sender = sender, prefill = "Template", existing = "Draft text", keypad = true, rows = templates) {
+            composeRule.onNodeWithTag("composer_input").assertIsNotEnabled()
+            composeRule.onNodeWithTag("composer_templates").assertDoesNotExist()
             composeRule.onNodeWithText("Keep draft").assertExists()
             composeRule.onNodeWithText("Use shared text").assertDoesNotExist()
             composeRule.onNodeWithText("Replace draft").performClick()
@@ -1114,17 +1145,20 @@ class ConversationScreenTest {
                 return android.content.ContentUris.withAppendedId(android.provider.Telephony.Sms.CONTENT_URI, 42)
             }
         }
-        withScheduleScreen(sender = sender) { model ->
+        withScheduleScreen(sender = sender, rows = templates) { model ->
             val draft = requireNotNull(model.composer).draft
             val field = composeRule.onNodeWithTag("composer_input")
             val send = composeRule.onNodeWithTag("composer_send")
             field.performClick().performTextInput("first")
             field.assertIsFocused()
+            val strip = composeRule.onNodeWithTag("composer_templates")
+            strip.assertIsDisplayed()
             send.performClick()
             drainOutbox()
             assertEquals("first", submitted)
             assertTrue(draft.busy)
             field.assertIsEnabled().assertIsFocused().performTextInput("next")
+            strip.assertDoesNotExist()
             field.assertTextContains("next")
             send.assertIsNotEnabled()
             val schedule = composeRule.onNodeWithContentDescription("Schedule message")
@@ -1133,6 +1167,7 @@ class ConversationScreenTest {
             drainOutbox()
             assertEquals(false, draft.busy)
             field.assertIsEnabled().assertIsFocused().assertTextContains("next")
+            strip.assertIsDisplayed()
             send.assertIsEnabled()
             schedule.assertIsEnabled()
             composeRule.runOnIdle { draft.flush() }

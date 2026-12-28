@@ -435,7 +435,6 @@
     <string name="look_remove">Удалить изображение</string>
     <string name="look_default">По умолчанию</string>
     <string name="look_preview">Предпросмотр</string>
-    <string name="look_leave">Выйти без сохранения</string>
     <string name="look_invalid_picture">Выберите изображение меньшего размера или другое изображение.</string>
     <string name="look_error">Не удалось загрузить или сохранить экран вызова. Повторите попытку.</string>
     <string name="look_meri">Море</string>
@@ -448,5 +447,6 @@
     <string name="look_laventeli">Лаванда</string>
     <string name="look_colour">Цвет</string>
     <string name="look_save">Сохранить</string>
-    <string name="look_discard">Отменить несохранённые изменения?</string>
+    <string name="look_save_question">Сохранить изменения?</string>
+    <string name="look_discard_changes">Отменить изменения</string>
 </resources>

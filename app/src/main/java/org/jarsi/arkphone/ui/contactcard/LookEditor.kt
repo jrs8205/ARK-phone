@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -11,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -19,7 +21,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -47,7 +53,6 @@ internal fun LookEditor(
 ) {
     val state by editor.state.collectAsStateWithLifecycle()
     var example by rememberSaveable { mutableStateOf<Example?>(null) }
-    var confirmDiscard by rememberSaveable(contact.id) { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val resolver = LocalContext.current.contentResolver
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -59,19 +64,27 @@ internal fun LookEditor(
     val back = {
         if (example != null) example = null
         else if (!state.busy) {
-            if (editor.hasChanges()) confirmDiscard = true else leave()
+            if (editor.hasChanges()) editor.showSavePrompt(true) else leave()
         }
     }
     BackHandler { back() }
-    if (confirmDiscard && !state.busy) {
+    if (state.askToSave) {
+        val cancel = { editor.showSavePrompt(false) }
         AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text(stringResource(R.string.look_discard)) },
+            onDismissRequest = cancel,
+            title = { Text(stringResource(R.string.look_save_question)) },
             confirmButton = {
-                TextButton(onClick = leave) { Text(stringResource(R.string.look_leave)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.common_cancel)) }
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Button(onClick = editor::save, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.look_save))
+                    }
+                    TextButton(onClick = leave, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.look_discard_changes))
+                    }
+                    TextButton(onClick = cancel, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
+                }
             },
         )
     }
@@ -107,17 +120,27 @@ internal fun LookEditor(
             }
             Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(contact.displayName, style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(
-                    onClick = {
-                        try {
-                            picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            editor.pickerUnavailable()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(), enabled = !state.busy,
-                ) { Text(stringResource(R.string.look_pick)) }
-                if (state.look.bitmap != null) {
+                val picture = state.look.bitmap
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                editor.pickerUnavailable()
+                            }
+                        },
+                        modifier = Modifier.weight(1f), enabled = !state.busy,
+                    ) { Text(stringResource(R.string.look_pick)) }
+                    if (picture != null) {
+                        Image(
+                            remember(picture) { picture.asImageBitmap() }, contentDescription = null,
+                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)).testTag("look_thumbnail"),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                }
+                if (picture != null) {
                     TextButton(onClick = editor::removePicture, enabled = !state.busy) {
                         Text(stringResource(R.string.look_remove))
                     }
@@ -148,15 +171,10 @@ internal fun LookEditor(
                         Text(stringResource(option.label))
                     }
                 }
-                TextButton(onClick = leave, modifier = Modifier.fillMaxWidth(), enabled = !state.busy) {
-                    Text(stringResource(R.string.look_leave))
+                Button(onClick = editor::save, modifier = Modifier.fillMaxWidth(), enabled = !state.busy) {
+                    Text(stringResource(R.string.look_save))
                 }
             }
-            Button(
-                onClick = editor::save,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                enabled = !state.busy,
-            ) { Text(stringResource(R.string.look_save)) }
         }
     }
 }

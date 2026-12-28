@@ -425,7 +425,6 @@
     <string name="look_remove">Supprimer l’image</string>
     <string name="look_default">Par défaut</string>
     <string name="look_preview">Aperçu</string>
-    <string name="look_leave">Quitter sans enregistrer</string>
     <string name="look_invalid_picture">Choisissez une image plus petite ou une autre image.</string>
     <string name="look_error">Impossible de charger ou d’enregistrer l’écran d’appel. Réessayez.</string>
     <string name="look_meri">Mer</string>
@@ -438,5 +437,6 @@
     <string name="look_laventeli">Lavande</string>
     <string name="look_colour">Couleur</string>
     <string name="look_save">Enregistrer</string>
-    <string name="look_discard">Abandonner les modifications non enregistrées ?</string>
+    <string name="look_save_question">Enregistrer les modifications ?</string>
+    <string name="look_discard_changes">Abandonner les modifications</string>
 </resources>

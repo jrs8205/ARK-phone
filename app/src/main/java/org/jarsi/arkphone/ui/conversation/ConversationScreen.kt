@@ -25,9 +25,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,6 +75,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -82,12 +86,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -103,6 +118,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
@@ -278,48 +294,53 @@ fun ConversationContent(
         if (total > 0) listState.scrollToItem(total - 1)
     }
     BackHandler(enabled = uiState.selectionActive) { onClearSelection() }
+    // Scaffold measures its two bars independently. Keep the composer below the actual toolbar.
+    var topBarHeight by remember { mutableIntStateOf(0) }
     Scaffold(
         topBar = {
-            if (uiState.selectionActive) {
-                SelectionTopBar(
-                    count = uiState.selectedMessageKeys.size,
-                    onClose = onClearSelection,
-                    compactCountWhenNeeded = true,
-                ) {
-                    val text = remember(uiState.messages, uiState.selectedMessageKeys) {
-                        messageText(uiState.selectedMessages)
+            Box(Modifier.onSizeChanged { topBarHeight = it.height }) {
+                if (uiState.selectionActive) {
+                    SelectionTopBar(
+                        count = uiState.selectedMessageKeys.size,
+                        onClose = onClearSelection,
+                        compactCountWhenNeeded = true,
+                    ) {
+                        val text = remember(uiState.messages, uiState.selectedMessageKeys) {
+                            messageText(uiState.selectedMessages)
+                        }
+                        if (text != null) {
+                            CopySelectionButton(text, onClearSelection)
+                        }
+                        IconButton(onClick = onShareSelected) {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = stringResource(R.string.selection_share),
+                            )
+                        }
+                        IconButton(onClick = { confirmBulkDelete = true }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.common_delete),
+                            )
+                        }
                     }
-                    if (text != null) {
-                        CopySelectionButton(text, onClearSelection)
-                    }
-                    IconButton(onClick = onShareSelected) {
-                        Icon(
-                            Icons.Filled.Share,
-                            contentDescription = stringResource(R.string.selection_share),
-                        )
-                    }
-                    IconButton(onClick = { confirmBulkDelete = true }) {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = stringResource(R.string.common_delete),
-                        )
-                    }
+                } else {
+                    ConversationTopBar(
+                        uiState = uiState,
+                        menuOpen = menuOpen,
+                        onMenuOpenChange = { menuOpen = it },
+                        onBack = onBack,
+                        onCall = onCall,
+                        onOpenContact = onOpenContact,
+                        onToggleBlocked = onToggleBlocked,
+                        onDeleteConversation = { confirmDelete = true },
+                    )
                 }
-            } else {
-                ConversationTopBar(
-                    uiState = uiState,
-                    menuOpen = menuOpen,
-                    onMenuOpenChange = { menuOpen = it },
-                    onBack = onBack,
-                    onCall = onCall,
-                    onOpenContact = onOpenContact,
-                    onToggleBlocked = onToggleBlocked,
-                    onDeleteConversation = { confirmDelete = true },
-                )
             }
         },
         bottomBar = {
             ComposerRow(
+                topBarHeight = with(LocalDensity.current) { topBarHeight.toDp() },
                 enabledForThread = (uiState.address != null || uiState.isGroup) && uiState.canSend,
                 attachedImageUri = uiState.attachedImageUri,
                 onSendText = onSendText,
@@ -328,10 +349,9 @@ fun ConversationContent(
                 initialText = initialComposerText,
                 onTakePhoto = onTakePhoto,
                 templates = templates,
-                options = { text, pick ->
+                options = { text ->
                     ComposerOptions(sims, selectedSim, onChooseSim,
-                        text.takeIf { uiState.address != null && !uiState.isGroup && uiState.attachedImageUri == null },
-                        pick)
+                        text.takeIf { uiState.address != null && !uiState.isGroup && uiState.attachedImageUri == null })
                 },
                 editor = editor,
                 scheduleEligible = scheduleEligible,
@@ -614,9 +634,12 @@ internal val ComposerAttachIcon get() = Icons.Filled.AddPhotoAlternate
 private val ComposerButtonSize = 48.dp
 private val SendGap = 8.dp
 
+private data class TemplatePickerSession(val field: TextFieldValue, val keyboardVisible: Boolean)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComposerRow(
+    topBarHeight: Dp,
     enabledForThread: Boolean,
     attachedImageUri: String?,
     onSendText: (String) -> Unit,
@@ -624,7 +647,7 @@ private fun ComposerRow(
     onRemoveAttachment: () -> Unit,
     onTakePhoto: (() -> Unit)?,
     templates: List<MessageTemplate>,
-    options: @Composable (String, (() -> Unit)?) -> Unit,
+    options: @Composable (String) -> Unit,
     initialText: String = "",
     editor: DraftEditor?,
     scheduleEligible: Boolean,
@@ -634,18 +657,47 @@ private fun ComposerRow(
     val field = editor?.value ?: local
     val enabled = enabledForThread && (editor == null || (editor.ready && editor.conflict == null))
     val canInsert = enabled && templates.isNotEmpty() && editor?.busy != true
-    var picking by remember(canInsert) { mutableStateOf(false) }
-    if (picking) {
-        MessageTemplatePicker(templates, onDismiss = { picking = false }) { text ->
-            picking = false
-            if (text != null) {
-                val current = editor?.value ?: local
-                val position = current.selection.max
-                val insertion = if (position > 0 && !current.text[position - 1].isWhitespace()) " $text" else text
-                val next = TextFieldValue(current.text.replaceRange(position, position, insertion),
-                    TextRange(position + insertion.length))
-                if (editor == null) local = next else editor.change(next)
-            }
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var rowFocused by remember(canInsert) { mutableStateOf(false) }
+    var enteringRow by remember(canInsert) { mutableStateOf(false) }
+    val showTemplates = canInsert && (focused || rowFocused)
+    // The sheet has its own window. Losing field focus must not dismiss it.
+    var picker by remember(editor, canInsert) { mutableStateOf<TemplatePickerSession?>(null) }
+    var returning by remember(editor, canInsert) { mutableStateOf<TemplatePickerSession?>(null) }
+
+    fun change(next: TextFieldValue) {
+        if (editor == null) local = next else editor.change(next)
+    }
+
+    fun insert(text: String, current: TextFieldValue) {
+        if (editor?.busy == true) return
+        val position = current.selection.max
+        val insertion = if (position > 0 && !current.text[position - 1].isWhitespace()) " $text" else text
+        change(TextFieldValue(current.text.replaceRange(position, position, insertion),
+            TextRange(position + insertion.length)))
+    }
+
+    picker?.let { session ->
+        fun close(text: String?) {
+            if (picker !== session) return
+            picker = null
+            val current = editor?.value ?: local
+            // A refresh from another activity must never be overwritten by the old draft.
+            if (current.text != session.field.text || editor?.busy == true) return
+            if (text != null) insert(text, session.field)
+            else if (current.selection != session.field.selection) change(current.copy(selection = session.field.selection))
+            returning = session
+        }
+        MessageTemplatePicker(templates, onDismiss = { close(null) }, choose = ::close)
+    }
+    val restore = returning
+    if (restore != null && LocalWindowInfo.current.isWindowFocused) {
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(restore) {
+            returning = null
+            focus.requestFocus()
+            if (restore.keyboardVisible) keyboard?.show()
         }
     }
     Column(
@@ -655,30 +707,37 @@ private fun ComposerRow(
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        if (attachedImageUri != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = attachedImageUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .padding(bottom = 6.dp)
-                        .sizeIn(maxWidth = 96.dp, maxHeight = 96.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .testTag("attachment_preview"),
-                )
-                IconButton(
-                    onClick = onRemoveAttachment,
-                    modifier = Modifier.testTag("attachment_remove"),
-                ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.message_remove_attachment),
-                    )
+        if (attachedImageUri == null) {
+            options(field.text)
+        } else {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // With a short viewport put the thumbnail beside the SIM choice.
+                // Otherwise leave room for the full preview, SIM, chips and at least one line.
+                if (showTemplates && maxHeight - topBarHeight < 288.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AttachmentPreview(attachedImageUri, onRemoveAttachment, compact = true)
+                        options(field.text)
+                    }
+                } else {
+                    Column {
+                        AttachmentPreview(attachedImageUri, onRemoveAttachment, compact = false)
+                        options(field.text)
+                    }
                 }
             }
         }
-        options(field.text, if (canInsert) ({ picking = true }) else null)
+        if (showTemplates) {
+            val imeVisible = WindowInsets.isImeVisible
+            MessageTemplateRow(templates,
+                enterFromField = enteringRow,
+                onEntryHandled = { enteringRow = false },
+                onRowFocus = { rowFocused = it },
+                openPicker = { picker = TemplatePickerSession(editor?.value ?: local, imeVisible) },
+                insert = {
+                    insert(it, editor?.value ?: local)
+                    if (rowFocused) focus.requestFocus()
+                })
+        }
         val hasText = field.text.isNotBlank()
         val showClock = scheduleEligible && hasText
         val canSend = enabled && editor?.busy != true && (hasText || attachedImageUri != null)
@@ -688,6 +747,11 @@ private fun ComposerRow(
             val buttonsWidth = ComposerButtonSize * 2 + if (showClock) ComposerButtonSize else SendGap
             val inline = maxWidth - buttonsWidth >= 144.dp
             val inputWidth = if (inline) maxWidth - buttonsWidth else maxWidth
+            // The column has already measured the SIM, attachment, chips and IME padding.
+            // Let the field scroll internally before it can push the controls off screen.
+            val inputLimit = if (showTemplates) {
+                (maxHeight - topBarHeight - if (inline) 0.dp else ComposerButtonSize).coerceAtLeast(56.dp)
+            } else Dp.Unspecified
             FlowRow(
                 horizontalArrangement = Arrangement.End,
                 itemVerticalAlignment = Alignment.Bottom,
@@ -696,12 +760,21 @@ private fun ComposerRow(
                 OutlinedTextField(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     value = field,
-                    onValueChange = { if (editor == null) local = it else editor.change(it) },
+                    onValueChange = ::change,
                     enabled = enabled,
                     placeholder = { Text(stringResource(R.string.message_compose_hint)) },
                     shape = RoundedCornerShape(24.dp),
                     maxLines = 5,
-                    modifier = Modifier.width(inputWidth).testTag("composer_input"),
+                    modifier = Modifier.width(inputWidth).heightIn(max = inputLimit).focusRequester(focus)
+                        .onPreviewKeyEvent {
+                            // A multiline field would otherwise insert a tab. Leave cursor keys alone.
+                            if (showTemplates && it.type == KeyEventType.KeyDown && it.key == Key.Tab &&
+                                it.nativeKeyEvent.hasNoModifiers()) {
+                                enteringRow = true
+                                true
+                            } else false
+                        }
+                        .onFocusChanged { focused = it.isFocused }.testTag("composer_input"),
                 )
                 if (!inline) AttachButton(enabled, onPickImage, onTakePhoto)
                 ComposerActions(showClock, canSend, onSchedule) {
@@ -709,6 +782,26 @@ private fun ComposerRow(
                     if (editor == null) local = TextFieldValue()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentPreview(uri: String, onRemove: () -> Unit, compact: Boolean) {
+    val size = if (compact) ComposerButtonSize else 96.dp
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(
+            model = uri,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .padding(bottom = if (compact) 0.dp else 6.dp)
+                .sizeIn(maxWidth = size, maxHeight = size)
+                .clip(RoundedCornerShape(12.dp))
+                .testTag("attachment_preview"),
+        )
+        IconButton(onClick = onRemove, modifier = Modifier.testTag("attachment_remove")) {
+            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.message_remove_attachment))
         }
     }
 }

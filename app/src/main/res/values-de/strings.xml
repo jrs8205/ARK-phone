@@ -415,7 +415,6 @@
     <string name="look_remove">Bild entfernen</string>
     <string name="look_default">Standard</string>
     <string name="look_preview">Vorschau</string>
-    <string name="look_leave">Ohne Speichern verlassen</string>
     <string name="look_invalid_picture">Wähle ein kleineres oder ein anderes Bild.</string>
     <string name="look_error">Der Anrufbildschirm konnte nicht geladen oder gespeichert werden. Versuche es erneut.</string>
     <string name="look_meri">Meer</string>
@@ -428,5 +427,6 @@
     <string name="look_laventeli">Lavendel</string>
     <string name="look_colour">Farbe</string>
     <string name="look_save">Speichern</string>
-    <string name="look_discard">Ungespeicherte Änderungen verwerfen?</string>
+    <string name="look_save_question">Änderungen speichern?</string>
+    <string name="look_discard_changes">Änderungen verwerfen</string>
 </resources>
