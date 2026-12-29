@@ -48,8 +48,16 @@ see [ARK calls on a locked phone](docs/USAGE.md#ark-calls-on-a-locked-phone).
 
 - Full in-call screen: mute, speaker, hold, keypad; the screen turns off
   against your cheek
-- Keypad with T9 search, speed dial, clipboard paste and hardware keyboard
-  input; `*#06#` shows the IMEI and secret codes such as `*#*#4636#*#*` run
+- A call screen of your own for each contact: a picture or one of eight
+  colours, with a preview before you save
+- Answer or decline from the lock-screen notification without unlocking, and
+  answer on the speaker if you like
+- Keypad with T9 search, speed dial and hardware keyboard input; `*#06#`
+  shows the IMEI and secret codes such as `*#*#4636#*#*` run
+- SMS and WhatsApp buttons beside Call on the keypad, an offer to paste a
+  number from the clipboard, and Add to contacts for a new number
+- Web search for an unknown number in your own browser, with Google or
+  DuckDuckGo
 - App shortcuts on the launcher icon: New message, Keypad and Search
 - Recent calls with search, filters (missed, outgoing, blocked, WhatsApp) and
   grouping of repeated calls; WhatsApp calls in the history with a direct
@@ -75,6 +83,8 @@ see [ARK calls on a locked phone](docs/USAGE.md#ark-calls-on-a-locked-phone).
 - Search, unread indicators, message times, delivery status, tappable links
   and numbers
 - Drafts for unsent text, scheduled text messages and a character counter
+- Message templates for texts you use often: one tap above the message
+  field, or straight from the keypad into an SMS or a WhatsApp chat
 - A photo straight from the camera, and with two SIMs a choice of SIM for
   each message
 - Notifications with quick reply, mark-as-read and a Copy code button for
@@ -86,7 +96,11 @@ see [ARK calls on a locked phone](docs/USAGE.md#ark-calls-on-a-locked-phone).
 
 | Home | Keypad | Messages | Conversation |
 |---|---|---|---|
-| ![Recent calls](docs/screenshots/home.png) | ![Keypad with T9 search](docs/screenshots/keypad.png) | ![Conversations](docs/screenshots/messages.png) | ![Conversation](docs/screenshots/conversation.png) |
+| ![Recent calls](docs/screenshots/home.png) | ![Keypad with SMS and WhatsApp buttons](docs/screenshots/keypad.png) | ![Conversations](docs/screenshots/messages.png) | ![Conversation with the message template row](docs/screenshots/conversation.png) |
+
+| Your own call screen | Call screen editor | ARK call | WhatsApp from the keypad |
+|---|---|---|---|
+| ![Incoming call with a picture chosen for the contact](docs/screenshots/incoming-call.png) | ![Customise call screen: picture, colours and preview](docs/screenshots/call-screen-editor.png) | ![Incoming ARK call](docs/screenshots/ark-call.png) | ![Open a WhatsApp chat with a message template](docs/screenshots/whatsapp-templates.png) |
 
 ## Privacy
 
@@ -139,7 +153,11 @@ The debug APK is written to `app/build/outputs/apk/debug/`. ARK calls work
 out of the box; a Firebase `app/google-services.json` is optional and only
 adds the push wake-up for locked phones. To point the app at your own
 signaling server, set `arkphone.voip.workerUrl` in `local.properties`. The
-suite has 1 000+ unit tests and lint runs with `warningsAsErrors`.
+suite has 1 500+ unit tests and lint runs with `warningsAsErrors`.
+
+`./gradlew :app:assembleDiag` builds a diagnostic variant that records the
+app's own event log for troubleshooting ARK calls. The release build
+contains none of that code.
 
 ## Languages
 

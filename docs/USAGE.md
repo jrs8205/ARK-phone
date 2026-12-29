@@ -52,7 +52,12 @@ and the contact's rows carry the ARK mark. ARK calls need the microphone
 permission; without it the mark is not shown and calls go over the carrier.
 
 An incoming ARK call rings like any other call, also on a locked and sleeping
-phone, and appears in the history like any other call.
+phone, and appears in the history like any other call. When the caller's code
+is linked to one of your contacts, the call shows that contact's name;
+otherwise it shows the nickname the caller chose.
+
+Hold is greyed out in an ARK call: ARK calls cannot be put on hold yet, and
+answering another call ends the ARK call.
 
 ### ARK calls on a locked phone
 
@@ -93,6 +98,14 @@ call over the carrier again. Your code and links are kept.
   Long-press 2–9 to assign or dial a speed dial. Paste a number from the
   clipboard with the paste button. A Bluetooth or USB keyboard types into
   the field too.
+- **Paste number**: when the clipboard holds a phone number, the keypad
+  offers **Paste number**. On Android 12 and newer ARK-phone reads what is
+  on the clipboard only when you tap it.
+- **SMS and WhatsApp from the keypad**: with a number in the field, **SMS**
+  beside Call starts a text message to it, and **WhatsApp** (shown when
+  WhatsApp is installed) opens a WhatsApp chat with it. If you have saved
+  [message templates](#messages), you can pick one first. **Add to
+  contacts** saves a number that is not in your contacts yet.
 - **Codes**: `*#06#` on the keypad shows the phone's IMEI (ARK-phone must be
   the default SMS app to read it). Codes of the form `*#*#…#*#*`, such as
   `*#*#4636#*#*`, open the phone's hidden menus as soon as the last `*` is
@@ -101,6 +114,21 @@ call over the carrier again. Your code and links are kept.
   or Search directly.
 - **In a call**: mute, speaker, hold and the keypad are on the call screen.
   The screen turns off when the phone is at your ear.
+- **Ringing**: an incoming call rings with the phone's ringtone and
+  vibration, also when calls follow each other quickly. If the call screen
+  is not in front (you unlocked the phone or pressed Home while it rang), a
+  banner with Answer and Decline appears.
+- **Answer on speaker**: **Settings → Answer on speaker** turns the speaker
+  on when you answer, unless a headset or Bluetooth device is connected.
+- **Your own call screen for a contact**: open the contact's card and tap
+  **Customise call screen**. Choose a picture or one of eight colours, look
+  at the incoming and ongoing call in **Preview**, and tap **Save**.
+  **Default** returns the ordinary call screen. The look is used for that
+  contact's incoming and outgoing calls.
+- **Unknown numbers**: a number that is not in your contacts gets
+  **Search the web** in the history and in the call details. The search
+  opens in your default browser after you confirm, with the engine chosen in
+  **Settings → Search engine** (Google or DuckDuckGo).
 - **Search**: the search field on the home screen finds contacts and calls by
   name or number. Tap a contact to open its card, or its handset to call.
 - **History**: filter by missed, outgoing, blocked or WhatsApp calls. Repeated
@@ -144,6 +172,10 @@ language, the screen says so and links to the system's speech settings.
 **Announce WhatsApp calls** does the same for WhatsApp and needs notification
 access, which the screen asks for.
 
+In Do Not Disturb, a call that Do Not Disturb lets through rings with the
+ringtone, but the name is not spoken: Android mutes an app's own speech in
+that mode.
+
 ## Messages
 
 With ARK-phone as the default SMS app, Messages shows your conversations with
@@ -165,6 +197,12 @@ from other apps open a new message. Blocked senders never ring or notify.
   the send time, the message goes out when the phone is on again, unless it
   is more than an hour late: then it is not sent, and a notification lets you
   send or edit it. Group and picture messages cannot be scheduled.
+- **Message templates**: save texts you use often in
+  **Settings → Message templates** (up to 50, each with an optional name).
+  When the message field is active, the templates appear as a row above it:
+  tap one to insert its text, or **Message templates** to see them all with
+  their text. The same templates are offered by the SMS and WhatsApp buttons
+  on the keypad.
 - **Verification codes**: a message that carries a one-time code gets a
   **Copy code** button on its notification. Unlock the phone to use it; the
   message stays unread.
@@ -196,13 +234,18 @@ last message used, and a scheduled message keeps the SIM chosen for it.
 ## Backup and restore
 
 **Settings → Backup** saves everything ARK-phone itself owns — settings,
-blocking rules, speed dials, your ARK code with its linked contacts and the
-WhatsApp call history — into one file. Calls, messages and contacts are not
-included; they are Android's and stay in your Google backup.
+blocking rules, speed dials, message templates, call screen colours and
+pictures, your ARK code with its linked contacts and the WhatsApp call
+history — into one file. Calls, messages and contacts are not included; they
+are Android's and stay in your Google backup.
 
 - **Save backup to file**: keep the password on. The file contains the key to
-  your ARK code, and anyone who has the file can take over the code. A
-  forgotten password cannot be recovered.
+  your ARK code, and anyone who has the file can take over the code and see
+  the call screen pictures and phone numbers in it. A forgotten password
+  cannot be recovered.
+- **Call screens on another phone**: a restored call screen goes to the
+  contact with the same phone number, when exactly one contact has it. The
+  preview tells how many were matched and how many were left out.
 - **Restore from file**: choose the file, enter its password, and the app
   shows what the file brings — the ARK code and the number of linked
   contacts — before anything is replaced. An ARK code must be used on one
