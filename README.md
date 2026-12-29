@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/jrs8205/ARK-phone/releases/latest"><img src="https://img.shields.io/github/v/release/jrs8205/ARK-phone" alt="Latest release"></a>
   <a href="https://github.com/jrs8205/ARK-phone/releases"><img src="https://img.shields.io/github/downloads/jrs8205/ARK-phone/total" alt="Downloads"></a>
-  <a href="https://www.virustotal.com/gui/file/cfca94ce9b4d70e5dc9da223443456976590335879518295d27d079445f1a976"><img src="https://img.shields.io/badge/VirusTotal%201.30-0%2F67-brightgreen" alt="VirusTotal scan of 1.30: 0 of 67 scanners flag it"></a>
+  <a href="https://www.virustotal.com/gui/file/4741c7ca68a4fece658a9b7272f4e6b49f21ededd778089172ae5f0fa9f05d33"><img src="https://img.shields.io/badge/VirusTotal%201.31-0%2F67-brightgreen" alt="VirusTotal scan of 1.31: 0 of 67 scanners flag it"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/jrs8205/ARK-phone" alt="License"></a>
 </p>
 
