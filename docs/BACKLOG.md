@@ -75,7 +75,6 @@ device-only.
 
 - [x] Incoming, outgoing, missed and rejected calls
 - [x] Blocked calls in the log
-- [ ] Calls handled by an AI agent in the log
 - [x] Call date, time and duration
 - [x] SIM used per call (2026-07-26)
 - [x] Search by name or number (home screen, Pixel-style; digit search
@@ -109,8 +108,6 @@ device-only.
 - [x] Silence the ringer without declining (v1.11)
 - [x] Decline with an SMS reply (canned replies, direct send; v1.11)
 - [ ] Block the number from the call view
-- [ ] Hand the call to an AI agent (requires operator-side routing support)
-- [ ] "Always AI for this number" option
 
 ## Ongoing call view
 
