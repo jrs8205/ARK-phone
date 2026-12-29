@@ -1,7 +1,5 @@
 # VoIP Phase 1 — Android Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Give ARK Phone a server-issued ARK identity, device-only contact links, FCM wake-up, self-managed Telecom calls in the existing in-call UI, and an automatic VoIP-or-carrier routing branch — all debug-scoped, so release builds gain no permissions, dependencies or visible features.
 
 **Architecture:** The signaling/WebRTC/Firebase engine stays in `app/src/debug/java/org/jarsi/arkphone/voip/` (its libwebrtc and Firebase dependencies are `debugImplementation`), while identity storage, the link table, the settings and contact-card UI and the routing branch live in the main tree as final code. The two source sets meet at two small interfaces — `VoipAccountGateway` and `VoipCallGateway` — declared in the main tree with Dagger `@BindsOptionalOf`, so a release build resolves `Optional.empty()` and every VoIP surface is inert and invisible. Incoming calls arrive as a data-only FCM push that wakes the process, opens the inbox WebSocket, drains the buffered flush, and rings through the same `CallController` → `CallNotifications` → `InCallActivity` path carrier calls already use.
